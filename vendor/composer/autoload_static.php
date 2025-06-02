@@ -104,8 +104,8 @@ class ComposerStaticInitc64d55b46c320707724494f0eb34c7bd
         ),
         'Psr\\Http\\Message\\' => 
         array (
-            0 => __DIR__ . '/..' . '/psr/http-message/src',
-            1 => __DIR__ . '/..' . '/psr/http-factory/src',
+            0 => __DIR__ . '/..' . '/psr/http-factory/src',
+            1 => __DIR__ . '/..' . '/psr/http-message/src',
         ),
         'Psr\\Http\\Client\\' => 
         array (
@@ -125,13 +125,13 @@ class ComposerStaticInitc64d55b46c320707724494f0eb34c7bd
         ),
         'PsrDiscovery\\' => 
         array (
-            0 => __DIR__ . '/..' . '/psr-discovery/discovery/src',
-            1 => __DIR__ . '/..' . '/psr-discovery/log-implementations/src',
-            2 => __DIR__ . '/..' . '/psr-discovery/http-factory-implementations/src',
-            3 => __DIR__ . '/..' . '/psr-discovery/http-client-implementations/src',
-            4 => __DIR__ . '/..' . '/psr-discovery/event-dispatcher-implementations/src',
-            5 => __DIR__ . '/..' . '/psr-discovery/container-implementations/src',
-            6 => __DIR__ . '/..' . '/psr-discovery/cache-implementations/src',
+            0 => __DIR__ . '/..' . '/psr-discovery/log-implementations/src',
+            1 => __DIR__ . '/..' . '/psr-discovery/http-factory-implementations/src',
+            2 => __DIR__ . '/..' . '/psr-discovery/http-client-implementations/src',
+            3 => __DIR__ . '/..' . '/psr-discovery/event-dispatcher-implementations/src',
+            4 => __DIR__ . '/..' . '/psr-discovery/container-implementations/src',
+            5 => __DIR__ . '/..' . '/psr-discovery/cache-implementations/src',
+            6 => __DIR__ . '/..' . '/psr-discovery/discovery/src',
         ),
         'PhpOption\\' => 
         array (
