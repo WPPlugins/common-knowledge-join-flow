@@ -125,9 +125,9 @@
             'dev_requirement' => false,
         ),
         'htmlburger/carbon-fields' => array(
-            'pretty_version' => 'v3.6.5',
-            'version' => '3.6.5.0',
-            'reference' => 'b18f8e2a2cc4cc976306eb867ad1d740a8e7c1d9',
+            'pretty_version' => 'v3.6.8',
+            'version' => '3.6.8.0',
+            'reference' => '6981efa8d53d9ba9a512596a462b88a6fbf4e83c',
             'type' => 'library',
             'install_path' => __DIR__ . '/../htmlburger/carbon-fields',
             'aliases' => array(),
