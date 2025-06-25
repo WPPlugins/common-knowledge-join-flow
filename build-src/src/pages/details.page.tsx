@@ -84,9 +84,7 @@ export const DetailsPage: StagerComponent<FormSchema> = ({
     >
       <section className="form-section">
         <h2>{aboutYouHeading}</h2>
-        <p className="text-secondary">
-          {aboutYouCopy}
-        </p>
+        <div className="text-secondary" dangerouslySetInnerHTML={{ __html: aboutYouCopy }}></div>
         <FormItem label="First Name" name="firstName" form={form} required>
           <Form.Control autoComplete="given-name" />
         </FormItem>
@@ -101,10 +99,7 @@ export const DetailsPage: StagerComponent<FormSchema> = ({
             <legend>
               <h2>{dateOfBirthHeading}</h2>
             </legend>
-
-            <p className="text-secondary">
-              {dateOfBirthCopy}
-            </p>
+            <div className="text-secondary" dangerouslySetInnerHTML={{ __html: dateOfBirthCopy }}></div>
             <Row>
               <Col>
                 <FormItem label="Day" name="dobDay" form={form} required>
