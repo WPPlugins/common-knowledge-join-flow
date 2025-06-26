@@ -363,7 +363,7 @@ const StripeForm = ({
     <form onSubmit={handleSubmit}>
       <div>
         <PaymentElement />
-        <ContinueButton disabled={loading} text={loading ? "Loading..." : ""} />
+        <ContinueButton disabled={loading} text={loading ? "Loading..." : "Complete payment"} />
         {errorMessage && <div>{errorMessage}</div>}
       </div>
     </form>
