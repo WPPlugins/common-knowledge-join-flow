@@ -15,6 +15,7 @@ interface StaticEnv {
     CUSTOM_FIELDS_HEADING: string;
     DATE_OF_BIRTH_COPY: string;
     DATE_OF_BIRTH_HEADING: string;
+    HEAR_ABOUT_US_DETAILS: string;
     HEAR_ABOUT_US_HEADING: string;
     HEAR_ABOUT_US_OPTIONS: string[];
     HIDE_HOME_ADDRESS_COPY: boolean;
@@ -29,6 +30,7 @@ interface StaticEnv {
     PRIVACY_COPY: string;
     STRIPE_DIRECT_DEBIT: boolean;
     STRIPE_PUBLISHABLE_KEY: string;
+    SUBSCRIPTION_DAY_OF_MONTH_COPY: string;
     SUCCESS_REDIRECT: string;
     IS_UPDATE_FLOW: boolean; // email must be provided through a URL parameter
     INCLUDE_SKIP_PAYMENT_BUTTON: boolean;
@@ -69,6 +71,7 @@ const staticEnv: StaticEnv = {
     CUSTOM_FIELDS_HEADING: process.env.REACT_APP_CUSTOM_FIELDS_HEADING || '',
     DATE_OF_BIRTH_COPY: process.env.REACT_APP_DATE_OF_BIRTH_COPY || '',
     DATE_OF_BIRTH_HEADING: process.env.REACT_APP_DATE_OF_BIRTH_HEADING || '',
+    HEAR_ABOUT_US_DETAILS: process.env.REACT_APP_HEAR_ABOUT_US_DETAILS || '',
     HEAR_ABOUT_US_HEADING: process.env.REACT_APP_HEAR_ABOUT_US_HEADING || '',
     HEAR_ABOUT_US_OPTIONS: (process.env.REACT_APP_HEAR_ABOUT_US_OPTIONS || '').split('.').map(i => i.trim()).filter(Boolean),
     HIDE_HOME_ADDRESS_COPY: parseBooleanEnvVar("REACT_APP_HIDE_HOME_ADDRESS_COPY"),
@@ -83,6 +86,7 @@ const staticEnv: StaticEnv = {
     PRIVACY_COPY: process.env.REACT_APP_PRIVACY_COPY || '',
     STRIPE_DIRECT_DEBIT: parseBooleanEnvVar(process.env.REACT_APP_STRIPE_DIRECT_DEBIT || ''),
     STRIPE_PUBLISHABLE_KEY: process.env.REACT_STRIPE_PUBLISHABLE_KEY || '',
+    SUBSCRIPTION_DAY_OF_MONTH_COPY: process.env.REACT_APP_SUBSCRIPTION_DAY_OF_MONTH_COPY || '',
     SUCCESS_REDIRECT: '/',
     IS_UPDATE_FLOW: parseBooleanEnvVar("REACT_APP_IS_UPDATE_FLOW"),
     INCLUDE_SKIP_PAYMENT_BUTTON: parseBooleanEnvVar("REACT_APP_INCLUDE_SKIP_PAYMENT_BUTTON"),
