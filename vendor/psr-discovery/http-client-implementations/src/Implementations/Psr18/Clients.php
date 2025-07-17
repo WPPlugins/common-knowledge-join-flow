@@ -69,7 +69,7 @@ final class Clients extends Implementation implements ClientsContract
 
         self::$candidates->add(CandidateEntity::create(
             package: 'guzzlehttp/guzzle',
-            version: '^7.0',
+            version: '^7.0 | ^8.0',
             builder: static fn (string $class = '\GuzzleHttp\Client'): object => new $class(),
         ));
 
@@ -129,7 +129,7 @@ final class Clients extends Implementation implements ClientsContract
 
         self::$candidates->add(CandidateEntity::create(
             package: 'voku/httpful',
-            version: '^2.2',
+            version: '^2.2 | ^3.0',
             builder: static fn (string $class = '\Httpful\Client'): object => new $class(),
         ));
 
@@ -137,6 +137,17 @@ final class Clients extends Implementation implements ClientsContract
             package: 'joomla/http',
             version: '^2.0 | ^3.0',
             builder: static fn (string $class = '\Joomla\Http\Http'): object => new $class(),
+        ));
+
+        self::$candidates->add(CandidateEntity::create(
+            package: 'nimbly/shuttle',
+            version: '^1.0',
+            builder: static fn (string $class = '\Nimbly\Shuttle\Shuttle'): object => new $class(
+                requestFactory: Discover::httpRequestFactory(),
+                responseFactory: Discover::httpResponseFactory(),
+                streamFactory: Discover::httpStreamFactory(),
+                uriFactory: Discover::httpUriFactory(),
+            ),
         ));
 
         return self::$candidates;

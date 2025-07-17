@@ -1,3 +1,350 @@
+### v3.44.0 (2025-06-19) 
+* * * 
+
+### New Resources 
+* QuotedRamp has been added.
+
+### New Attributes
+* chargebee_response_schema_type has been added to Configuration.
+* linked_item has been added to OmnichannelSubscriptionItem.
+* resumes_at has been added to OmnichannelSubscriptionItem.
+
+### Changed Attributes
+* percentage changed to is_percentage_pricing in CreditNote.
+* percentage changed to is_percentage_pricing in QuoteLineGroup.
+* percentage changed to is_percentage_pricing in CreditNoteEstimate.
+* percentage changed to is_percentage_pricing in Invoice.
+* percentage changed to is_percentage_pricing in InvoiceEstimate.
+* percentage changed to is_percentage_pricing in Quote.
+
+
+### New Input Parameters
+* is_percentage_pricing has been added to Item#UpdateRequest.
+* line_item[subscription_id] has been added to CreditNote#RetrieveRequest.
+* line_item[customer_id] has been added to CreditNote#RetrieveRequest.
+* line_item[subscription_id] has been added to Invoice#RetrieveRequest.
+* line_item[customer_id] has been added to Invoice#RetrieveRequest.
+* billing_override[max_excess_payment_usage] has been added to Estimate#CreateSubItemForCustomerEstimateRequest.
+* billing_override[max_refundable_credits_usage] has been added to Estimate#CreateSubItemForCustomerEstimateRequest.
+* billing_override[max_excess_payment_usage] has been added to Estimate#UpdateSubscriptionForItemsRequest.
+* billing_override[max_refundable_credits_usage] has been added to Estimate#UpdateSubscriptionForItemsRequest.
+* billing_start_option has been added to Quote#CreateSubItemsForCustomerQuoteRequest.
+* net_term_days has been added to Quote#CreateSubItemsForCustomerQuoteRequest.
+* billing_address has been added to Quote#CreateSubItemsForCustomerQuoteRequest.
+* subscription_items has been added to Quote#CreateSubItemsForCustomerQuoteRequest.
+* discounts has been added to Quote#CreateSubItemsForCustomerQuoteRequest.
+* billing_start_option has been added to Quote#EditCreateSubCustomerQuoteForItemsRequest.
+* net_term_days has been added to Quote#EditCreateSubCustomerQuoteForItemsRequest.
+* billing_address has been added to Quote#EditCreateSubCustomerQuoteForItemsRequest.
+* subscription_items has been added to Quote#EditCreateSubCustomerQuoteForItemsRequest.
+* discounts has been added to Quote#EditCreateSubCustomerQuoteForItemsRequest.
+* net_term_days has been added to Quote#UpdateSubscriptionQuoteForItemsRequest.
+* subscription_items has been added to Quote#UpdateSubscriptionQuoteForItemsRequest.
+* discount has been added to Quote#UpdateSubscriptionQuoteForItemsRequest.
+* coupons has been added to Quote#UpdateSubscriptionQuoteForItemsRequest.
+* net_term_days has been added to Quote#EditUpdateSubscriptionQuoteForItemsRequest.
+* subscription_items has been added to Quote#EditUpdateSubscriptionQuoteForItemsRequest.
+* discounts has been added to Quote#EditUpdateSubscriptionQuoteForItemsRequest.
+* coupons has been added to Quote#EditUpdateSubscriptionQuoteForItemsRequest.
+* billing_address has been added to Quote#CreateForChargeItemsAndChargesRequest.
+* billing_address has been added to Quote#EditForChargeItemsAndChargesRequest.
+* sort_by[order] has been added to Subscription#SubscriptionContractTermsForSubscriptionRequest.
+* item_tiers has been added to Quote#UpdateSubscriptionQuoteForItemsRequest.
+* item_tiers has been added to Quote#EditUpdateSubscriptionQuoteForItemsRequest.
+* item_tiers has been added to Quote#CreateSubItemsForCustomerQuoteRequest.
+* item_tiers has been added to Quote#EditCreateSubCustomerQuoteForItemsRequest.
+
+### New Endpoints: 
+* PauseDunningRequest has been added to Invoice.
+* ResumeDunningRequest has been added to Invoice.
+
+### Enum Attributes: 
+* BillingPeriodUnitEnum has been added.
+* BillingStartOptionEnum has been added.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_RESUMED has been added to EventTypeEnum.
+
+### v3.43.0 (2025-05-15)
+* * * 
+
+### New Resources
+* UsageFile has been added.
+
+### Input Parameter
+* discount[apply_on] has been made optional from required in Estimate#CreateSubItemEstimateRequest.
+* discount[apply_on] has been made optional from required in Estimate#CreateSubItemForCustomerEstimateRequest.
+* discount[apply_on] has been made optional from required in Estimate#UpdateSubscriptionForItemsRequest.
+* discount[apply_on] has been made optional from required in HostedPage#CheckoutNewForItemsRequest.
+* discount[apply_on] has been made optional from required in HostedPage#CheckoutNewForItemsRequest.
+* discount[apply_on] has been made optional from required in HostedPage#CheckoutNewForItemsRequest.
+* discount[apply_on] has been made optional from required in HostedPage#CheckoutNewForItemsRequest.
+* discount[apply_on] has been made optional from required in PricingPageSession#CheckoutNewForItemsRequest.
+* discount[apply_on] has been made optional from required in PricingPageSession#CreateForExistingSubscriptionRequest.
+* discount[apply_on] has been made optional from required in Quote#CreateSubItemsForCustomerQuoteRequest.
+* discount[apply_on] has been made optional from required in Quote#EditCreateSubCustomerQuoteForItemsRequest.
+* discount[apply_on] has been made optional from required in Quote#UpdateSubscriptionQuoteForItemsRequest.
+* discount[apply_on] has been made optional from required in Quote#EditUpdateSubscriptionQuoteForItemsRequest.
+* discount[apply_on] has been made optional from required in Subscription#CreateWithItemsRequest.
+* discount[apply_on] has been made optional from required in Subscription#UpdateForItemsRequest.
+* discount[apply_on] has been made optional from required in Subscription#ImportForItemsRequest.
+* line_item_addresses[] has been added to  Invoice#ImportInvoiceRequest.
+* source has been added to OmnichannelSubscription#OmnichannelSubscriptionListRequest.
+
+### Attributes: 
+* swift_code has been made optional from required in VirtualBankAccount.
+
+### Enum Attributes: 
+* OMNICHANNEL_SUBSCRIPTION_ITEM_PAUSED has been added to EventTypeEnum.
+* PAUSED has been added to OmnichannelSubscriptionItem#StatusEnum.
+* MERCHANT_REVOKED has been added to OmnichannelSubscriptionItem#CancellationReasonEnum.
+
+### v3.42.0 (2025-04-23)
+* * * 
+
+### New Resources:
+* OmnichannelSubscriptionItemScheduledChange has been added. 
+
+### New Attributes:
+* pricing_type has been added to DifferentialPrice#Tier.
+* package_size has been added to DifferentialPrice#Tier.
+* pricing_type has been added to ItemPrice#Tier.
+* package_size has been added to ItemPrice#Tier.
+* pricing_type has been added to Addon#Tier.
+* package_size has been added to Addon#Tier.
+* pricing_type has been added to Plan#Tier.
+* package_size has been added to Plan#Tier.
+* pricing_type has been added to CreditNote#LineItemTier.
+* package_size has been added to CreditNote#LineItemTier.
+* pricing_type has been added to CreditNoteEstimate#LineItemTier.
+* package_size has been added to CreditNoteEstimate#LineItemTier.
+* pricing_type has been added to DifferentialPrice#Tier.
+* package_size has been added to DifferentialPrice#Tier.
+* pricing_type has been added to Invoice#LineItemTier.
+* package_size has been added to Invoice#LineItemTier.
+* pricing_type has been added to InvoiceEstimate#LineItemTier.
+* package_size has been added to InvoiceEstimate#LineItemTier.
+* pricing_type has been added to Quote#LineItemTier.
+* package_size has been added to Quote#LineItemTier.
+* pricing_type has been added to QuotedCharge#LineItemTier.
+* package_size has been added to QuotedCharge#LineItemTier.
+* pricing_type has been added to QuotedSubscription#LineItemTier.
+* package_size has been added to QuotedSubscription#LineItemTier.
+* pricing_type has been added to Ramp#ItemTier.
+* package_size has been added to Ramp#ItemTier.
+* pricing_type has been added to Subscription#ItemTier.
+* package_size has been added to Subscription#ItemTier.
+* pricing_type has been added to UnbilledCharges#Tier.
+* package_size has been added to UnbilledCharges#Tier.
+* metered has been added to CreditNote#LineItem.
+* metered has been added to CreditNoteEstimate#LineItem.
+* metered has been added to Invoice#LineItem.
+* metered has been added to Quote#LineItem.
+* metered has been added to QuoteLineGroup#LineItem.
+* usage_percentage has been changed to percentage in CreditNote#LineItem.
+* usage_percentage has been changed to percentage in CreditNoteEstimate#LineItem.
+* usage_percentage has been changed to percentage in Invoice#LineItem.
+* usage_percentage has been changed to percentage in Quote#LineItem.
+* usage_percentage has been changed to percentage in QuoteLineGroup#LineItem.
+* line_item_addresses has been added to CreditNote.
+* line_item_addresses has been added to Invoices.
+* line_item_addresses has been added to InvoiceEstimate.
+* has_scheduled_changes has been added on OmnichannelSubscriptionItem.
+* item_parent_id_at_source has been added to OmnichannelSubscriptionItem.
+* auto_renew_status has been added to OmnichannelSubscriptionItem.
+* upcoming_renewal has been added to OmnichannelSubscriptionItem.
+* is_percentage_pricing has been added to Item.
+
+### New Action:
+* listOmniSubItemScheduleChanges has been added to OmnichannelSubscriptionItem.
+
+### Optional Attribute: 
+* price_currency has been made optional from requried in OmnichannelTransaction. 
+* price_units has been made optional from requried in OmnichannelTransaction.
+* price_nanos has been made optional from requried in OmnichannelTransaction.
+* transacted_at has been made optional from requried in OmnichannelTransaction.
+
+### New Input Params:
+* item_tiers[pricing_type] has been added to DifferentialPrice#CreateInputParam.
+* item_tiers[package_size] has been added to DifferentialPrice#CreateInputParam.
+* item_tiers[pricing_type] has been added to ItemPrice#CreateInputParam.
+* item_tiers[package_size] has been added to ItemPrice#CreateInputParam.
+* tiers[pricing_type] has been added to DifferentialPrice#CreateInputParam.
+* tiers[package_size] has been added to DifferentialPrice#CreateInputParam.
+* item_tiers[pricing_type] has been added to Estimate#CreateSubItemEstimateRequestInputParam.
+* item_tiers[package_size] has been added to Estimate#CreateSubItemEstimateRequestInputParam.
+* item_tiers[pricing_type] has been added to Estimate#CreateSubItemForCustomerRequestInputParam.
+* item_tiers[package_size] has been added to Estimate#CreateSubItemForCustomerRequestInputParam.
+* item_tiers[pricing_type] has been added to Estimate#UpdateSubscriptionForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Estimate#UpdateSubscriptionForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Estimate#CreateInvoiceForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Estimate#CreateInvoiceForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Estimate#CheckoutNewForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Estimate#CheckoutNewForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Estimate#CheckoutOneTimeForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Estimate#CheckoutOneTimeForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Estimate#CheckoutExistingForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Estimate#CheckoutExistingForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Invoice#CreateForChargeItemsAndChargesRequestInputParam.
+* item_tiers[package_size] has been added to Invoice#CreateForChargeItemsAndChargesRequestInputParam.
+* item_tiers[pricing_type] has been added to Invoice#CreateForChargeItemRequestInputParam.
+* item_tiers[package_size] has been added to Invoice#CreateForChargeItemRequestInputParam.
+* item_tiers[pricing_type] has been added to Invoice#AddChargeItemRequestInputParam.
+* item_tiers[package_size] has been added to Invoice#AddChargeItemRequestInputParam.
+* item_tiers[pricing_type] has been added to Quote#CreateSubItemsForCustomerQuoteRequestInputParam.
+* item_tiers[package_size] has been added to Quote#CreateSubItemsForCustomerQuoteRequestInputParam.
+* item_tiers[pricing_type] has been added to Quote#EditCreateSubCustomerQuoteForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Quote#EditCreateSubCustomerQuoteForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Quote#UpdateSubscriptionQuoteForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Quote#UpdateSubscriptionQuoteForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Quote#EditUpdateSubscriptionQuoteForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Quote#EditUpdateSubscriptionQuoteForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Quote#CreateForChargeItemsAndChargesRequestInputParam.
+* item_tiers[package_size] has been added to Quote#CreateForChargeItemsAndChargesRequestInputParam.
+* item_tiers[pricing_type] has been added to Quote#EditForChargeItemsAndChargesRequestInputParam.
+* item_tiers[package_size] has been added to Quote#EditForChargeItemsAndChargesRequestInputParam.
+* item_tiers[pricing_type] has been added to Ramp#CreateForSubscriptionRequestInputParam.
+* item_tiers[package_size] has been added to Ramp#CreateForSubscriptionRequestInputParam.
+* item_tiers[pricing_type] has been added to Ramp#UpdateRequestInputParam.
+* item_tiers[package_size] has been added to Ramp#UpdateRequestInputParam.
+* item_tiers[pricing_type] has been added to Subscription#CreateWithItemsRequestInputParam.
+* item_tiers[package_size] has been added to Subscription#CreateWithItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Subscription#UpdateForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Subscription#UpdateForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to Subscription#ImportForItemsRequestInputParam.
+* item_tiers[package_size] has been added to Subscription#ImportForItemsRequestInputParam.
+* item_tiers[pricing_type] has been added to UnbilledCharged#CreateRequestInputParam.
+* item_tiers[package_size] has been added to UnbilledCharged#CreateRequestInputParam.
+* billing_address has been added to Estimate#CreateInvoiceForItemsRequestInputParam.
+* google_play_store[purchase_token] has been added to RecordedPurchase#CreateRequestInputParam.
+* is_percentage_pricing has been added to Item#CreateRequest.
+* include_deleted has been added to PaymentSource#ListRequest.
+
+### New Enums: 
+* OMNICHANNEL_SUBSCRIPTION_ITEM_SCHEDULED_CHANGE has been added to EntityType#Enum.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_CHANGE_SCHEDULED has been added to EventType#Enum.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_SCHEDULED_CHANGE_REMOVED has been added to EventType#Enum.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_REACTIVATED has been added to EventType#Enum.
+* GOOGLE_PLAY_STORE has been added to OminchannelSubscription#SourceEnum.
+* SPECIFIC_DATE has been added to ContractTermCancelOption.
+* END_OF_SUBSCRIPTION_BILLING_TERM has been added to ContractTermCancelOption. 
+* PAYSTACK has been added to GatewayEnum.
+* PricingType Enum has been added.
+* JP_MORGAN has been added to GatewayEnum.
+
+### Deprecated Enums: 
+* OMNICHANNEL_SUBSCRIPTION_ITEM_DOWNGRADE_SCHEDULED has been deprecated from EntityType#Enum.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_SCHEDULED_DOWNGRADE_REMOVED has been deprecated from EntityType#Enum.
+* REFUNDED_DUE_TO_APP_ISSUE has been added to OmnichannelSubscriptionItem#CancellationReasonEnum. 
+* REFUNDED_FOR_OTHER_REASON has been added to OmnichannelSubscriptionItem#CancellationReasonEnum.
+
+### v3.41.0 (2025-03-19)
+* * *
+
+### New Feature: 
+* Added a way to append suffix in User-Agent headers through `ChargeBee::Environment`.
+
+### v3.40.0 (2025-03-06)
+* * *
+
+### New Input Params:
+* created_at has been added to Invoice#LineItemsImportInputParams.
+* PaymentIntent has been added to Purchase#CreateInputParams.
+
+### New Enums:
+* SUBSCRIPTION_ENTITLEMENTS_UPDATED has been added to EventType#Enum.
+
+### v3.39.1 (2025-02-19)
+* * *
+
+#### Bug Fixes
+* Fixed double parsing issue when input is already in JSON format for JSON keys.
+
+### v3.39.0 (2025-02-10)
+* * * 
+
+#### New Resources:
+* Rule has been added. 
+* UsageEvent has been added.
+
+#### New Attribute: 
+* deleted has been added to AttachedItem.
+* deleted has been added to Coupon.
+* deleted has been added to DifferentialPrice.
+* deleted has been added to ItemFamily.
+* deleted has been added to ItemPrice.
+* deleted has been added to Item.
+* deleted has been added to PriceVariant.
+* tax_application has abeend added to CreditNote#Allocation.
+* tax_application has been added to Invoice#AppliedCredit.
+* line_item_credit has been added to Invoice.
+
+#### New Input Params:
+* exhausted_coupon_ids has been added to Subscription#ImportForItems.
+
+#### New Enums 
+* STORE has been added in CreditNote#TypeEnum.
+* STORE has been added in CreditNoteEstimate#TypeEnum.
+* STORE has been added in Order#TypeEnum.
+* TaxApplicationEnum has been added in CreditNote#Application.
+* TaxApplicationEnum has been added in Invoice#AppliedCredit.
+* RECORDED_PURCHASE has been added in EntityTypeEnum.
+* RECORD_PURCHASE_FAILED, has been added in EventTypeEnum.
+
+#### Deleted Input Params
+* tax_providers_fields has been removed from Customer#MoveParams. 
+* tax_providers_fields has been removed from Customer#MergeParams
+
+#### Deprecated input params. 
+* deprecated label in discount_quantity has been removed from Coupon#CreateParams.
+* deprecated label in discount_quantity has been removed from Coupon#UpdateParams.
+* deprecated label in discount_quantity has been removed from Coupon#CreateForItemsParams.
+* deprecated label in discount_quantity has been removed from Coupon#UpdateForItemsParams.
+
+### v3.38.0 (2024-12-19)
+* * * 
+
+#### New Resource: 
+* Configuration has been added. 
+
+#### New Attribute:
+* discount_type has been added to CreditNote#Discount.
+* discount_type has been added to CreditNoteEstimate#Discount.
+* discount_type has been added to Invoice#Discount.
+* discount_type has been added to InvoiceEstimate#Discount.
+* discount_type has been added to QuoteLineGroup#Discount.
+* initial_purchase_transaction has been added to OmnichannelSubscription.
+* error_cause_id has been added to GatewayErrorDetail.
+* error_cause_id has been added to Transaction#GatewayErrorDetail.
+* error_cause_id has been added to APIError.
+* deleted has been added to Quote. 
+* current_term_start has been added to QuotedSubscripiton#SubscriptionItem.
+* current_term_end has been added to QuotedSubscripiton#SubscriptionItem.
+* next_billing_at has been added to QuotedSubscripiton#SubscriptionItem.
+* current_term_start has been added to Subscription#SubscriptionItem.
+* current_term_end has been added to Subscription#SubscriptionItem.
+* next_billing_at has been added to Subscription#SubscriptionItem.
+* billing_override has been added to Subscription. 
+* grace_period_expires_at has been added to OmnichannelSubscriptionItem.
+
+#### New Input Params:
+* billing_override has been added to Subscription#CreateWithItemsInputParam.
+* billing_override has been added to Subscription#UpdateForItemsInputParam.
+
+#### New Enum Values:
+* OMNICHANNEL_SUBSCRIPTION_IMPORTED has been added to EventTypeEnum.
+* DISABLED has been added to Event#WebhookStatus.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_GRACE_PERIOD_STARTED has been added to EventTypeEnum.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_GRACE_PERIOD_EXPIRED has been added to EventTypeEnum.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_DUNNING_STARTED has been added to EventTypeEnum.
+* OMNICHANNEL_SUBSCRIPTION_ITEM_DUNNING_EXPIRED has been added to EventTypeEnum. 
+* IGNORED has been added to RecordedPurchase#StatusEnum.
+* IN_DUNNING & IN_GRACE_PERIOD have been added to OmnichannelSubscriptionItem#StatusEnum.
+
+### v3.37.1 (2024-12-04)
+* * * 
+
+#### Bug Fixes: 
+* empty array being converted to null object bug fixed.
+
 ### v3.37.0 (2024-11-27)
 * * * 
 

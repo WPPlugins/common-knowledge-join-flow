@@ -14,7 +14,9 @@ namespace GoCardlessPro\Resources;
  * @property-read mixed $actions
  * @property-read mixed $created_at
  * @property-read mixed $fallback_enabled
+ * @property-read mixed $fallback_occurred
  * @property-read mixed $id
+ * @property-read mixed $instalment_schedule_request
  * @property-read mixed $links
  * @property-read mixed $mandate_request
  * @property-read mixed $metadata
@@ -35,7 +37,7 @@ class BillingRequest extends BaseResource
     protected $actions;
 
     /**
-     * Fixed [timestamp](#api-usage-time-zones--dates), recording when this
+     * Fixed [timestamp](#api-usage-dates-and-times), recording when this
      * resource was created.
      */
     protected $created_at;
@@ -52,9 +54,21 @@ class BillingRequest extends BaseResource
     protected $fallback_enabled;
 
     /**
+     * True if the billing request was completed with direct debit.
+     */
+    protected $fallback_occurred;
+
+    /**
      * Unique identifier, beginning with "BRQ".
      */
     protected $id;
+
+    /**
+     * Request for an instalment schedule. Has to contain either
+     * `instalments_with_schedule` object or an array of
+     * `instalments_with_dates` objects
+     */
+    protected $instalment_schedule_request;
 
     /**
      * 

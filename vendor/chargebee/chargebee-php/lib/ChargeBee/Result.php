@@ -11,17 +11,23 @@ class Result
     private $_response;
     private $_responseHeaders;
     private $_responseObj;
-
-    public function __construct($_response, $_responseHeaders = null)
+    private $_responseStatusCode;
+    public function __construct($_response, $_responseHeaders = null, $_responseStatusCode = null)
     {
             $this->_response = $_response;
         $this->_responseHeaders = $_responseHeaders;
             $this->_responseObj = array();
+            $this->_responseStatusCode = $_responseStatusCode;
     }
 
     public function getResponseHeaders()
     {
         return $this->_responseHeaders;
+    }
+
+    public function getResponseStatusCode()
+    {
+        return $this->_responseStatusCode;
     }
 
     public function isIdempotencyReplayed()
@@ -47,6 +53,7 @@ class Result
 			'coupons' => Models\SubscriptionCoupon::class, 
 			'shipping_address' => Models\SubscriptionShippingAddress::class, 
 			'referral_info' => Models\SubscriptionReferralInfo::class, 
+			'billing_override' => Models\SubscriptionBillingOverride::class, 
 			'contract_term' => Models\SubscriptionContractTerm::class, 
 			'discounts' => Models\SubscriptionDiscount::class
 		));
@@ -168,6 +175,7 @@ class Result
 			'line_item_discounts' => Models\InvoiceLineItemDiscount::class, 
 			'taxes' => Models\InvoiceTax::class, 
 			'line_item_taxes' => Models\InvoiceLineItemTax::class, 
+			'line_item_credits' => Models\InvoiceLineItemCredit::class, 
 			'line_item_tiers' => Models\InvoiceLineItemTier::class, 
 			'linked_payments' => Models\InvoiceLinkedPayment::class, 
 			'dunning_attempts' => Models\InvoiceDunningAttempt::class, 
@@ -181,7 +189,8 @@ class Result
 			'billing_address' => Models\InvoiceBillingAddress::class, 
 			'einvoice' => Models\InvoiceEinvoice::class, 
 			'site_details_at_creation' => Models\InvoiceSiteDetailsAtCreation::class, 
-			'tax_origin' => Models\InvoiceTaxOrigin::class
+			'tax_origin' => Models\InvoiceTaxOrigin::class, 
+			'line_item_addresses' => Models\InvoiceLineItemAddress::class
 		));
         return $invoice;
     }
@@ -223,7 +232,8 @@ class Result
 			'shipping_address' => Models\CreditNoteShippingAddress::class, 
 			'billing_address' => Models\CreditNoteBillingAddress::class, 
 			'site_details_at_creation' => Models\CreditNoteSiteDetailsAtCreation::class, 
-			'tax_origin' => Models\CreditNoteTaxOrigin::class
+			'tax_origin' => Models\CreditNoteTaxOrigin::class, 
+			'line_item_addresses' => Models\CreditNoteLineItemAddress::class
 		));
         return $credit_note;
     }
@@ -307,7 +317,9 @@ class Result
 			'taxes' => Models\InvoiceEstimateTax::class, 
 			'line_item_taxes' => Models\InvoiceEstimateLineItemTax::class, 
 			'line_item_tiers' => Models\InvoiceEstimateLineItemTier::class, 
-			'line_item_discounts' => Models\InvoiceEstimateLineItemDiscount::class
+			'line_item_credits' => Models\InvoiceEstimateLineItemCredit::class, 
+			'line_item_discounts' => Models\InvoiceEstimateLineItemDiscount::class, 
+			'line_item_addresses' => Models\InvoiceEstimateLineItemAddress::class
 		));
         $estimate->_initDependant($this->_response['estimate'], 'next_invoice_estimate',
         array( 
@@ -316,7 +328,9 @@ class Result
 			'taxes' => Models\InvoiceEstimateTax::class, 
 			'line_item_taxes' => Models\InvoiceEstimateLineItemTax::class, 
 			'line_item_tiers' => Models\InvoiceEstimateLineItemTier::class, 
-			'line_item_discounts' => Models\InvoiceEstimateLineItemDiscount::class
+			'line_item_credits' => Models\InvoiceEstimateLineItemCredit::class, 
+			'line_item_discounts' => Models\InvoiceEstimateLineItemDiscount::class, 
+			'line_item_addresses' => Models\InvoiceEstimateLineItemAddress::class
 		));
         $estimate->_initDependantList($this->_response['estimate'], 'subscription_estimates',
         array( 
@@ -330,7 +344,9 @@ class Result
 			'taxes' => Models\InvoiceEstimateTax::class, 
 			'line_item_taxes' => Models\InvoiceEstimateLineItemTax::class, 
 			'line_item_tiers' => Models\InvoiceEstimateLineItemTier::class, 
-			'line_item_discounts' => Models\InvoiceEstimateLineItemDiscount::class
+			'line_item_credits' => Models\InvoiceEstimateLineItemCredit::class, 
+			'line_item_discounts' => Models\InvoiceEstimateLineItemDiscount::class, 
+			'line_item_addresses' => Models\InvoiceEstimateLineItemAddress::class
 		));
         $estimate->_initDependantList($this->_response['estimate'], 'payment_schedule_estimates',
         array( 
@@ -393,6 +409,17 @@ class Result
 			'coupons' => Models\QuotedChargeCoupon::class
 		));
         return $quoted_charge;
+    }
+
+    public function quotedRamp() 
+    {
+        $quoted_ramp = $this->_get('quoted_ramp', Models\QuotedRamp::class, 
+        array( 
+			'line_items' => Models\QuotedRampLineItem::class, 
+			'discounts' => Models\QuotedRampDiscount::class, 
+			'item_tiers' => Models\QuotedRampItemTier::class
+		));
+        return $quoted_ramp;
     }
 
     public function quoteLineGroup() 
@@ -598,6 +625,12 @@ class Result
         return $differential_price;
     }
 
+    public function configuration() 
+    {
+        $configuration = $this->_get('configuration', Models\Configuration::class);
+        return $configuration;
+    }
+
     public function feature() 
     {
         $feature = $this->_get('feature', Models\Feature::class, 
@@ -749,6 +782,8 @@ class Result
 		));
         $omnichannel_subscription->_initDependantList($this->_response['omnichannel_subscription'], 'omnichannel_subscription_items',
         array( 
+			'upcoming_renewal' => Models\OmnichannelSubscriptionItemUpcomingRenewal::class, 
+			'linked_item' => Models\OmnichannelSubscriptionItemLinkedItem::class
 		));
         return $omnichannel_subscription;
     }
@@ -761,7 +796,11 @@ class Result
 
     public function omnichannelSubscriptionItem() 
     {
-        $omnichannel_subscription_item = $this->_get('omnichannel_subscription_item', Models\OmnichannelSubscriptionItem::class);
+        $omnichannel_subscription_item = $this->_get('omnichannel_subscription_item', Models\OmnichannelSubscriptionItem::class, 
+        array( 
+			'upcoming_renewal' => Models\OmnichannelSubscriptionItemUpcomingRenewal::class, 
+			'linked_item' => Models\OmnichannelSubscriptionItemLinkedItem::class
+		));
         return $omnichannel_subscription_item;
     }
 
@@ -773,6 +812,37 @@ class Result
 			'error_detail' => Models\RecordedPurchaseErrorDetail::class
 		));
         return $recorded_purchase;
+    }
+
+    public function rule() 
+    {
+        $rule = $this->_get('rule', Models\Rule::class);
+        return $rule;
+    }
+
+    public function usageEvent() 
+    {
+        $usage_event = $this->_get('usage_event', Models\UsageEvent::class);
+        return $usage_event;
+    }
+
+    public function omnichannelSubscriptionItemScheduledChange() 
+    {
+        $omnichannel_subscription_item_scheduled_change = $this->_get('omnichannel_subscription_item_scheduled_change', Models\OmnichannelSubscriptionItemScheduledChange::class, 
+        array( 
+			'current_state' => Models\OmnichannelSubscriptionItemScheduledChangeCurrentState::class, 
+			'scheduled_state' => Models\OmnichannelSubscriptionItemScheduledChangeScheduledState::class
+		));
+        return $omnichannel_subscription_item_scheduled_change;
+    }
+
+    public function usageFile() 
+    {
+        $usage_file = $this->_get('usage_file', Models\UsageFile::class, 
+        array( 
+			'upload_detail' => Models\UsageFileUploadDetail::class
+		));
+        return $usage_file;
     }
 
     public function advanceInvoiceSchedules()
@@ -802,6 +872,7 @@ class Result
 			'line_item_discounts' => Models\InvoiceLineItemDiscount::class, 
 			'taxes' => Models\InvoiceTax::class, 
 			'line_item_taxes' => Models\InvoiceLineItemTax::class, 
+			'line_item_credits' => Models\InvoiceLineItemCredit::class, 
 			'line_item_tiers' => Models\InvoiceLineItemTier::class, 
 			'linked_payments' => Models\InvoiceLinkedPayment::class, 
 			'dunning_attempts' => Models\InvoiceDunningAttempt::class, 
@@ -815,7 +886,8 @@ class Result
 			'billing_address' => Models\InvoiceBillingAddress::class, 
 			'einvoice' => Models\InvoiceEinvoice::class, 
 			'site_details_at_creation' => Models\InvoiceSiteDetailsAtCreation::class, 
-			'tax_origin' => Models\InvoiceTaxOrigin::class
+			'tax_origin' => Models\InvoiceTaxOrigin::class, 
+			'line_item_addresses' => Models\InvoiceLineItemAddress::class
 		));
         return $invoices;
     }
@@ -855,7 +927,8 @@ class Result
 			'shipping_address' => Models\CreditNoteShippingAddress::class, 
 			'billing_address' => Models\CreditNoteBillingAddress::class, 
 			'site_details_at_creation' => Models\CreditNoteSiteDetailsAtCreation::class, 
-			'tax_origin' => Models\CreditNoteTaxOrigin::class
+			'tax_origin' => Models\CreditNoteTaxOrigin::class, 
+			'line_item_addresses' => Models\CreditNoteLineItemAddress::class
 		));
         return $credit_notes;
     }
@@ -875,6 +948,14 @@ class Result
         array( 
 		));
         return $downloads;
+    }
+
+    public function configurations()
+    {
+        $configurations = $this->_getList('configurations', Models\Configuration::class,
+        array( 
+		));
+        return $configurations;
     }
 
     public function inAppSubscriptions()

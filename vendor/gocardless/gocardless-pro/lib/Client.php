@@ -58,7 +58,7 @@ class Client
                 'Content-Type' => 'application/json',
                 'Authorization' => "Bearer " . $access_token,
                 'GoCardless-Client-Library' => 'gocardless-pro-php',
-                'GoCardless-Client-Version' => '6.0.0',
+                'GoCardless-Client-Version' => '6.8.0',
                 'User-Agent' => $this->getUserAgent()
                 ),
                 'http_errors' => false,
@@ -72,6 +72,10 @@ class Client
 
         // Instantiate the services for each property
         
+        $this->services['balances'] = new Services\BalancesService($this->api_client);
+        
+        $this->services['bank_account_details'] = new Services\BankAccountDetailsService($this->api_client);
+        
         $this->services['bank_authorisations'] = new Services\BankAuthorisationsService($this->api_client);
         
         $this->services['bank_details_lookups'] = new Services\BankDetailsLookupsService($this->api_client);
@@ -81,6 +85,8 @@ class Client
         $this->services['billing_request_flows'] = new Services\BillingRequestFlowsService($this->api_client);
         
         $this->services['billing_request_templates'] = new Services\BillingRequestTemplatesService($this->api_client);
+        
+        $this->services['billing_request_with_actions'] = new Services\BillingRequestWithActionsService($this->api_client);
         
         $this->services['blocks'] = new Services\BlocksService($this->api_client);
         
@@ -116,6 +122,8 @@ class Client
         
         $this->services['negative_balance_limits'] = new Services\NegativeBalanceLimitsService($this->api_client);
         
+        $this->services['outbound_payments'] = new Services\OutboundPaymentsService($this->api_client);
+        
         $this->services['payer_authorisations'] = new Services\PayerAuthorisationsService($this->api_client);
         
         $this->services['payer_themes'] = new Services\PayerThemesService($this->api_client);
@@ -146,6 +154,32 @@ class Client
         
     }
 
+    
+    /**
+     * Service for interacting with balances
+     *
+     * @return Services\BalancesService
+     */
+    public function balances()
+    {
+        if (!isset($this->services['balances'])) {
+            throw new \Exception('Key balances does not exist in services array');
+        }
+        return $this->services['balances'];
+    }
+    
+    /**
+     * Service for interacting with bank account details
+     *
+     * @return Services\BankAccountDetailsService
+     */
+    public function bankAccountDetails()
+    {
+        if (!isset($this->services['bank_account_details'])) {
+            throw new \Exception('Key bank_account_details does not exist in services array');
+        }
+        return $this->services['bank_account_details'];
+    }
     
     /**
      * Service for interacting with bank authorisations
@@ -210,6 +244,19 @@ class Client
             throw new \Exception('Key billing_request_templates does not exist in services array');
         }
         return $this->services['billing_request_templates'];
+    }
+    
+    /**
+     * Service for interacting with billing request with actions
+     *
+     * @return Services\BillingRequestWithActionsService
+     */
+    public function billingRequestWithActions()
+    {
+        if (!isset($this->services['billing_request_with_actions'])) {
+            throw new \Exception('Key billing_request_with_actions does not exist in services array');
+        }
+        return $this->services['billing_request_with_actions'];
     }
     
     /**
@@ -431,6 +478,19 @@ class Client
             throw new \Exception('Key negative_balance_limits does not exist in services array');
         }
         return $this->services['negative_balance_limits'];
+    }
+    
+    /**
+     * Service for interacting with outbound payments
+     *
+     * @return Services\OutboundPaymentsService
+     */
+    public function outboundPayments()
+    {
+        if (!isset($this->services['outbound_payments'])) {
+            throw new \Exception('Key outbound_payments does not exist in services array');
+        }
+        return $this->services['outbound_payments'];
     }
     
     /**
@@ -664,7 +724,7 @@ class Client
     {
         $curlinfo = curl_version();
         $uagent = array();
-        $uagent[] = 'gocardless-pro-php/6.0.0';
+        $uagent[] = 'gocardless-pro-php/6.8.0';
         $uagent[] = 'schema-version/2015-07-06';
         if (defined('\GuzzleHttp\Client::MAJOR_VERSION')) {
             $uagent[] = 'GuzzleHttp/' . \GuzzleHttp\Client::MAJOR_VERSION;

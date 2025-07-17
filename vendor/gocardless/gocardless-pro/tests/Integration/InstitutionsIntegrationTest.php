@@ -53,12 +53,20 @@ class InstitutionsIntegrationTest extends IntegrationTestBase
                 $this->assertEquals($body[$num]->id, $record->id);
             }
             
+            if (isset($body[$num]->limits)) {
+                $this->assertEquals($body[$num]->limits, $record->limits);
+            }
+            
             if (isset($body[$num]->logo_url)) {
                 $this->assertEquals($body[$num]->logo_url, $record->logo_url);
             }
             
             if (isset($body[$num]->name)) {
                 $this->assertEquals($body[$num]->name, $record->name);
+            }
+            
+            if (isset($body[$num]->status)) {
+                $this->assertEquals($body[$num]->status, $record->status);
             }
             
         }
@@ -108,12 +116,20 @@ class InstitutionsIntegrationTest extends IntegrationTestBase
                 $this->assertEquals($body[$num]->id, $record->id);
             }
             
+            if (isset($body[$num]->limits)) {
+                $this->assertEquals($body[$num]->limits, $record->limits);
+            }
+            
             if (isset($body[$num]->logo_url)) {
                 $this->assertEquals($body[$num]->logo_url, $record->logo_url);
             }
             
             if (isset($body[$num]->name)) {
                 $this->assertEquals($body[$num]->name, $record->name);
+            }
+            
+            if (isset($body[$num]->status)) {
+                $this->assertEquals($body[$num]->status, $record->status);
             }
             
         }
