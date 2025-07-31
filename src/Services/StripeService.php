@@ -45,6 +45,7 @@ class StripeService
 
     public static function createSubscription($customer, $plan)
     {
+        $a = 3;
         $subscription = Subscription::create([
             'customer' => $customer->id,
             'items' => [
@@ -54,7 +55,7 @@ class StripeService
             ],
             'payment_behavior' => 'default_incomplete',
             'collection_method' => 'charge_automatically',
-            'payment_settings' => ['save_default_payment_method' => 'on_subscription'],
+            'payment_settings' => ['save_default_payment_method' => 'on_subscription', 'payment_method_types' => ['card', 'bacs_debit']],
             'expand' => ['latest_invoice.payment_intent'],
         ]);
 
