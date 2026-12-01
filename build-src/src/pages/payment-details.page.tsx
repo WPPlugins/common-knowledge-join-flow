@@ -20,43 +20,108 @@ import { Summary } from "../components/summary";
 import { sortedCountries } from "../constants";
 import { useCSSStyle } from "../hooks/util";
 import ddLogo from "../images/dd_logo_landscape.png";
-import { PaymentMethodDDSchema, FormSchema, validate } from "../schema";
+import {
+  PaymentMethodDDSchema,
+  FormSchema,
+  formatPhoneE164,
+  validate
+} from "../schema";
 
-import { get as getEnv, getStr as getEnvStr } from "../env";
+import {
+  get as getEnv,
+  getStr as getEnvStr,
+  getPaymentProviders,
+  resolveStripePaymentMethodTypes,
+  PaymentMethod,
+  PaymentProvider
+} from "../env";
 import { loadStripe } from "@stripe/stripe-js";
+import type { StripeError } from "@stripe/stripe-js";
 import { usePostResource } from "../services/rest-resource.service";
 import { SAVED_STATE_KEY } from "../services/router.service";
 
+const STRIPE_CODE_MESSAGES: Partial<Record<string, string>> = {
+  payment_intent_authentication_failure:
+    "We were unable to authenticate your payment. Please try a different payment method.",
+  payment_intent_timeout: "Payment timed out. Please try again."
+};
+
+const TECHNICAL_ERROR_TYPES = new Set([
+  "api_error",
+  "invalid_request_error",
+  "authentication_error",
+  "rate_limit_error",
+  "idempotency_error",
+  "stripe_invalid_response_error"
+]);
+
+const GENERIC_PAYMENT_ERROR =
+  "An error occurred processing your payment. Please try again.";
+
+function formatStripeError(error: StripeError): string {
+  if (error.code && STRIPE_CODE_MESSAGES[error.code]) {
+    return STRIPE_CODE_MESSAGES[error.code]!;
+  }
+  if (!TECHNICAL_ERROR_TYPES.has(error.type)) {
+    return error.message ?? GENERIC_PAYMENT_ERROR;
+  }
+  return GENERIC_PAYMENT_ERROR;
+}
+
 export const PaymentDetailsPage: StagerComponent<FormSchema> = ({
   data,
+  setData,
   onCompleted
 }) => {
   const renderForm = () => {
-    if (data.paymentMethod === "directDebit") {
-      return <DirectDebitPaymentPage data={data} onCompleted={onCompleted} />;
-    }
-    if (data.paymentMethod === "creditCard") {
-      if (getEnv("USE_CHARGEBEE")) {
-        return <CreditCardPaymentPage data={data} onCompleted={onCompleted} />;
+    // Get first provider that matches selected payment method
+    const paymentProviders = getPaymentProviders();
+    let paymentProvider: PaymentProvider | null = null;
+    for (const provider of Object.keys(paymentProviders)) {
+      const methods = paymentProviders[provider as PaymentProvider];
+      if (methods?.includes(data.paymentMethod as PaymentMethod)) {
+        paymentProvider = provider as PaymentProvider;
+        break;
       }
-      if (getEnv("USE_STRIPE")) {
-        return <StripePaymentPage data={data} onCompleted={onCompleted} />;
-      }
-      return <p>Error: no payment providers available. Please contact us.</p>;
     }
+
+    if (paymentProvider === "stripe") {
+      return (
+        <StripePaymentPage
+          data={data}
+          setData={setData}
+          onCompleted={onCompleted}
+        />
+      );
+    }
+
+    if (paymentProvider === "gocardless") {
+      return (
+        <GocardlessPaymentPage
+          data={data}
+          setData={setData}
+          onCompleted={onCompleted}
+        />
+      );
+    }
+
+    if (paymentProvider === "chargebee") {
+      return (
+        <ChargebeePaymentPage
+          data={data}
+          setData={setData}
+          onCompleted={onCompleted}
+        />
+      );
+    }
+
+    return <p>Error: no payment providers available. Please contact us.</p>;
   };
 
-  return (
-    <div className="ml-4">
-      <div className="mb-4">
-        <Summary data={data} />
-      </div>
-      {renderForm()}
-    </div>
-  );
+  return renderForm();
 };
 
-const DirectDebitPaymentPage: StagerComponent<FormSchema> = ({
+const GocardlessPaymentPage: StagerComponent<FormSchema> = ({
   data,
   onCompleted
 }) => {
@@ -75,6 +140,9 @@ const DirectDebitPaymentPage: StagerComponent<FormSchema> = ({
       noValidate
       onSubmit={form.handleSubmit(onCompleted)}
     >
+      <div className="mb-4">
+        <Summary data={data} />
+      </div>
       <section className="form-section">
         <h2>Your bank details</h2>
         <FormItem form={form} label="Account Name" name="ddAccountHolderName">
@@ -162,7 +230,7 @@ const DirectDebitPaymentPage: StagerComponent<FormSchema> = ({
   );
 };
 
-const CreditCardPaymentPage: StagerComponent<FormSchema> = ({
+const ChargebeePaymentPage: StagerComponent<FormSchema> = ({
   onCompleted,
   data
 }) => {
@@ -207,6 +275,9 @@ const CreditCardPaymentPage: StagerComponent<FormSchema> = ({
       noValidate
       onSubmit={form.handleSubmit(handleCompleted)}
     >
+      <div className="mb-4">
+        <Summary data={data} />
+      </div>
       <CardComponent
         className="form-section"
         styles={{ base: inputStyle }}
@@ -258,47 +329,63 @@ const CreditCardPaymentPage: StagerComponent<FormSchema> = ({
 
 const convertCurrencyFromMajorToMinorUnits = (amount: number) => amount * 100;
 
-const StripePaymentPage: StagerComponent<FormSchema> = ({
-  onCompleted,
-  data
-}) => {
-  const stripePromise = loadStripe(getEnv("STRIPE_PUBLISHABLE_KEY") as string);
+// Load Stripe lazily (only when the Stripe payment page is shown) and only once,
+// so <Elements> always receives the same promise across re-renders.
+let stripePromise: ReturnType<typeof loadStripe> | null = null;
+const getStripe = () =>
+  (stripePromise ??= loadStripe(getEnv("STRIPE_PUBLISHABLE_KEY") as string));
+
+const StripePaymentPage: StagerComponent<FormSchema> = ({ data, setData }) => {
   const plan = (getEnv("MEMBERSHIP_PLANS") as any[]).find(
     (plan) => plan.value === data.membership
   );
-  const amount = plan.amount
-    ? convertCurrencyFromMajorToMinorUnits(plan.amount)
-    : 100;
+  const isOneOffDonation =
+    Boolean(getEnv("DONATION_SUPPORTER_MODE")) && !data.recurDonation;
+  // For one-off donations the amount comes from donationAmount (set by donation.page).
+  // For subscriptions the amount is only used by Stripe Elements for display; the
+  // actual charge is determined server-side from the plan / customMembershipAmount.
+  const amountForElements = isOneOffDonation
+    ? convertCurrencyFromMajorToMinorUnits(data.donationAmount as number)
+    : plan.amount
+      ? convertCurrencyFromMajorToMinorUnits(plan.amount)
+      : 100;
   const currency = plan.currency.toLowerCase() || "gbp";
-  const paymentMethodTypes = ["card"];
-  // Add direct debit payment method for GBP only, as it is a UK only feature
-  if (currency === "gbp" && getEnv("STRIPE_DIRECT_DEBIT")) {
-    paymentMethodTypes.push("bacs_debit");
-  }
+  const paymentMethodTypes = resolveStripePaymentMethodTypes(
+    isOneOffDonation,
+    currency
+  );
+
   return (
     <Elements
-      stripe={stripePromise}
+      stripe={getStripe()}
       options={{
         paymentMethodCreation: "manual",
-        mode: "subscription",
-        amount,
+        mode: isOneOffDonation ? "payment" : "subscription",
+        amount: amountForElements,
         currency,
         paymentMethodTypes
       }}
     >
-      <StripeForm onCompleted={onCompleted} data={data} plan={plan} />
+      <StripeForm
+        data={data}
+        setData={setData}
+        plan={plan}
+        isOneOffDonation={isOneOffDonation}
+      />
     </Elements>
   );
 };
 
 const StripeForm = ({
-  onCompleted,
   data,
-  plan
+  setData,
+  plan,
+  isOneOffDonation
 }: {
-  onCompleted: (data: FormSchema) => void;
   data: FormSchema;
+  setData: (d: FormSchema) => void;
   plan: { frequency: string };
+  isOneOffDonation: boolean;
 }) => {
   const stripe = useStripe();
   const elements = useElements();
@@ -307,17 +394,33 @@ const StripeForm = ({
     {
       id: string;
       customer: string;
-      latest_invoice: { payment_intent: { id: string; client_secret: string } };
+      latest_invoice: {
+        payment_intent: { id: string; client_secret: string; status?: string };
+      };
     }
   >("/stripe/create-subscription");
+  const createPaymentIntent = usePostResource<
+    FormSchema,
+    { id: string; client_secret: string; customer: string }
+  >("/stripe/create-payment-intent");
 
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
+  const [errorDetails, setErrorDetails] = useState<string | undefined>();
+  const [showErrorDetails, setShowErrorDetails] = useState(false);
   const [loading, setLoading] = useState<boolean>(false);
+
+  // Use ref for paymentMethodOrder so that it is fixed when the component is first rendered
+  // Otherwise the Stripe form switches the order whenever the payment method is changed
+  const paymentMethodOrder = useRef<string[]>(
+    data.paymentMethod === "directDebit"
+      ? ["bacs_debit", "card"]
+      : ["card", "bacs_debit"]
+  );
 
   const handleError = (error: { message: string }) => {
     setLoading(false);
     setErrorMessage(error.message);
-    Sentry.captureMessage(error.message, 'error')
+    Sentry.captureMessage(error.message, "error");
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -329,22 +432,54 @@ const StripeForm = ({
 
     setLoading(true);
 
-    elements.submit();
+    const { error: submitError } = await elements.submit();
+    if (submitError) {
+      handleError(submitError as { message: string });
+      return;
+    }
 
     try {
-      const subscription = await createSubscription({ ...data });
-      const clientSecret =
-        subscription.latest_invoice.payment_intent.client_secret;
+      let clientSecret: string;
 
-      sessionStorage.setItem(
-        SAVED_STATE_KEY,
-        JSON.stringify({
-          ...data,
-          stripeCustomerId: subscription.customer,
-          stripeSubscriptionId: subscription.id,
-          stripePaymentIntentId: subscription.latest_invoice.payment_intent.id
-        })
-      );
+      if (isOneOffDonation) {
+        const paymentIntent = await createPaymentIntent({ ...data });
+        clientSecret = paymentIntent.client_secret;
+
+        sessionStorage.setItem(
+          SAVED_STATE_KEY,
+          JSON.stringify({
+            ...data,
+            stripeCustomerId: paymentIntent.customer,
+            stripePaymentIntentId: paymentIntent.id
+          })
+        );
+      } else {
+        const subscription = await createSubscription({ ...data });
+        const paymentIntent = subscription.latest_invoice.payment_intent;
+        clientSecret = paymentIntent.client_secret;
+
+        sessionStorage.setItem(
+          SAVED_STATE_KEY,
+          JSON.stringify({
+            ...data,
+            stripeCustomerId: subscription.customer,
+            stripeSubscriptionId: subscription.id,
+            stripePaymentIntentId: paymentIntent.id
+          })
+        );
+
+        // Resubmitting within one session returns the subscription Stripe
+        // already created (see buildSubscriptionIdempotencyKey server-side).
+        // If that payment has already gone through, confirming it again would
+        // error — and taking a second payment would be worse. Carry straight
+        // on to the confirm step instead.
+        if (paymentIntent.status === "succeeded") {
+          const succeededUrl = new URL(window.location.href);
+          succeededUrl.searchParams.set("stripe_success", "true");
+          window.location.assign(succeededUrl.toString());
+          return;
+        }
+      }
 
       const returnUrl = new URL(window.location.href);
       returnUrl.searchParams.set("stripe_success", "true");
@@ -358,23 +493,106 @@ const StripeForm = ({
       });
 
       if (error) {
-        const message = JSON.stringify(error)
-        handleError({ message });
+        Sentry.captureMessage("Stripe confirmPayment error", {
+          level: "error",
+          extra: { stripeError: error }
+        });
+        setLoading(false);
+        setErrorMessage(formatStripeError(error));
+        setErrorDetails(JSON.stringify(error, null, 2));
+        setShowErrorDetails(false);
         return;
       }
-    } catch (e) {
-      console.error("Create subscription error", e);
-      handleError({ message: "Unknown error" });
-      Sentry.captureException(e)
+    } catch (e: any) {
+      console.error("Create payment error", e);
+      Sentry.captureException(e);
+      setLoading(false);
+      setErrorMessage(GENERIC_PAYMENT_ERROR);
+      setErrorDetails(JSON.stringify(e, null, 2));
+      setShowErrorDetails(false);
+    }
+  };
+
+  // Pre-fill billing details from the form data
+  // This allows users to verify their details are correct when setting up Direct Debit
+  const defaultValues = {
+    billingDetails: {
+      name:
+        data.firstName && data.lastName
+          ? `${data.firstName} ${data.lastName}`
+          : undefined,
+      email: data.email || undefined,
+      phone: formatPhoneE164(data.phoneNumber, data.phoneCountry),
+      address: {
+        line1: data.addressLine1 || undefined,
+        line2: data.addressLine2 || undefined,
+        city: data.addressCity || undefined,
+        postal_code: data.addressPostcode || undefined,
+        country: data.addressCountry || undefined
+      }
     }
   };
 
   return (
-    <form onSubmit={handleSubmit}>
-      <div>
-        <PaymentElement />
+    <form className="form-content" onSubmit={handleSubmit}>
+      <div className="mb-4">
+        <Summary data={data} />
+      </div>
+      <div className="mb-4">
+        <PaymentElement
+          options={{
+            defaultValues,
+            paymentMethodOrder: paymentMethodOrder.current
+          }}
+          onChange={(e) => {
+            const stripePaymentMethod = e.value.type;
+            setData({
+              ...data,
+              paymentMethod:
+                stripePaymentMethod === "bacs_debit"
+                  ? "directDebit"
+                  : "creditCard"
+            });
+          }}
+        />
         <ContinueButton disabled={loading} text={loading ? "Loading..." : ""} />
-        {errorMessage && <div>{errorMessage}</div>}
+        {errorMessage && (
+          <div className="invalid-feedback d-block mt-3">
+            {errorMessage}
+            {errorDetails && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  onClick={() => setShowErrorDetails((v) => !v)}
+                  style={{
+                    background: "none",
+                    border: "none",
+                    padding: 0,
+                    color: "inherit",
+                    textDecoration: "underline",
+                    cursor: "pointer",
+                    font: "inherit"
+                  }}
+                >
+                  {showErrorDetails ? "Hide details" : "Show details"}
+                </button>
+                {showErrorDetails && (
+                  <pre
+                    style={{
+                      marginTop: "0.5rem",
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-all",
+                      fontSize: "0.8em"
+                    }}
+                  >
+                    {errorDetails}
+                  </pre>
+                )}
+              </>
+            )}
+          </div>
+        )}
       </div>
     </form>
   );

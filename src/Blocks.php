@@ -2,7 +2,9 @@
 
 namespace CommonKnowledge\JoinBlock;
 
-if (! defined('ABSPATH')) exit; // Exit if accessed directly
+if (! defined('ABSPATH')) {
+    exit; // Exit if accessed directly
+}
 
 use Carbon_Fields\Block;
 use Carbon_Fields\Field;
@@ -10,46 +12,37 @@ use Carbon_Fields\Container\Block_Container;
 use Carbon_Fields\Field\Association_Field;
 use Carbon_Fields\Field\Complex_Field;
 use Carbon_Fields\Field\Image_Field;
-use CommonKnowledge\JoinBlock\Services\GocardlessService;
 
 class Blocks
 {
-    const MINIMAL_BLOCK_MODE = "MINIMAL";
     const NORMAL_BLOCK_MODE = "NORMAL";
 
     public static function init()
     {
-        global $joinBlockLog;
-
         self::registerScripts();
         self::registerBlocks();
 
         // Add a save hook to connect the webhook URL with a UUID. See Settings::ensureWebhookUrlIsSaved()
         // for an explanation.
         add_action('save_post', function ($_, $post) {
-            global $joinBlockLog;
-            $joinBlockLog->info("Running Join Form save_post hook on post " . $post->post_name);
             $blocks = parse_blocks($post->post_content);
-
-            function parseBlocks($blocks)
-            {
-                global $joinBlockLog;
-                $joinBlockLog->info("Parsing " . count($blocks) . " blocks");
-                foreach ($blocks as $block) {
-                    $joinBlockLog->info("Processing block " . ($block["blockName"] ?? "unknown"));
-                    $custom_webhook_url = $block['attrs']['data']['custom_webhook_url'] ?? '';
-                    if ($custom_webhook_url) {
-                        Settings::ensureWebhookUrlIsSaved($custom_webhook_url);
-                    }
-                    $custom_membership_plans = $block['attrs']['data']['custom_membership_plans'] ?? [];
-                    Settings::saveMembershipPlans($custom_membership_plans);
-                    $innerBlocks = $block["innerBlocks"] ?? [];
-                    parseBlocks($innerBlocks);
-                }
-            }
-
-            parseBlocks($blocks);
+            Blocks::processBlocks($blocks);
         }, 10, 2);
+    }
+
+    public static function processBlocks($blocks)
+    {
+        foreach ($blocks as $block) {
+            $custom_webhook_url = $block['attrs']['data']['custom_webhook_url'] ?? '';
+            if ($custom_webhook_url) {
+                Settings::ensureWebhookUrlIsSaved($custom_webhook_url);
+            }
+            $custom_membership_plans = $block['attrs']['data']['custom_membership_plans'] ?? [];
+            $is_supporter_mode = !empty($block['attrs']['data']['donation_supporter_mode']);
+            Settings::saveMembershipPlans($custom_membership_plans, $is_supporter_mode);
+            $innerBlocks = $block["innerBlocks"] ?? [];
+            self::processBlocks($innerBlocks);
+        }
     }
 
     private static function registerScripts()
@@ -108,7 +101,6 @@ class Blocks
         self::registerJoinHeaderBlock();
         self::registerJoinFormBlock();
         self::registerJoinLinkBlock();
-        self::registerMinimalJoinFormBlock();
     }
 
     private static function registerJoinHeaderBlock()
@@ -145,7 +137,7 @@ class Blocks
                 }
             }
             self::enqueueBlockCss();
-?>
+            ?>
             <!-- wrap in .ck-join-flow so 'namespaced' styles apply -->
             <div class="ck-join-flow">
                 <div class="ck-join-page-header">
@@ -153,7 +145,7 @@ class Blocks
                     <img src="<?php echo esc_url($fields['image']) ?>" alt="<?php echo esc_attr($fields['title']) ?>">
                 </div>
             </div>
-        <?php
+            <?php
         });
     }
 
@@ -178,42 +170,69 @@ class Blocks
 
         $custom_fields = self::createCustomFieldsField();
 
+        $block_fields = [
+            Field::make('separator', 'ck_join_form', 'CK Join Form'),
+            $joined_page_association,
+            Field::make('checkbox', 'require_address')->set_default_value(true),
+            Field::make('checkbox', 'hide_address')
+                ->set_help_text('Check to completely hide the address section from the form.'),
+            Field::make('checkbox', 'require_phone_number')->set_default_value(true),
+            Field::make('checkbox', 'ask_for_additional_donation')
+                ->set_help_text('Has no effect when Donation Supporter Mode is enabled.'),
+            Field::make('checkbox', 'donation_supporter_mode')
+                ->set_help_text(
+                    'Enable Supporter Mode: shows donation frequency and amount first, ' .
+                    'before personal details and payment. Skips the membership plan step. ' .
+                    'Requires block-level membership plans to be configured (used as donation tiers). ' .
+                    'One-off donations require Stripe. They are not available with Direct Debit only.'
+                ),
+            Field::make('checkbox', 'hide_home_address_copy')
+                ->set_help_text('Check to hide the copy that explains why the address is collected.'),
+            Field::make('checkbox', 'include_skip_payment_button')
+                ->set_help_text(
+                    'Check to include an additional button on the first page to skip to the thank you page ' .
+                        '(which could include a form for additional questions)'
+                ),
+            Field::make('checkbox', 'is_update_flow', 'Is Update Flow (e.g. for existing members)')
+                ->set_help_text(
+                    'Check to skip collecting member details (e.g. name, address). If checked, this page must ' .
+                        'be linked to with the email URL search parameter set, e.g. /become-paid-member/?email=someone@example.com. ' .
+                        'This can be achieved by using the CK Join Form Link block on a landing page, and linking to this page.'
+                ),
+            $custom_fields,
+            $custom_membership_plans,
+            Field::make('text', 'custom_webhook_url')
+                ->set_help_text('Leave blank to use the default Join Complete webhook from the settings page.'),
+            Field::make('text', 'custom_sidebar_heading')
+                ->set_help_text('Leave blank to use the default from settings page.'),
+            Field::make('text', 'custom_membership_stage_label')
+                ->set_help_text('Leave blank to use the default from settings page.'),
+            Field::make('text', 'custom_joining_verb')
+                ->set_help_text('Leave blank to use the default from settings page (e.g., "Joining").'),
+        ];
+
+        if (Settings::get("STRIPE_DIRECT_DEBIT_ONLY")) {
+            $block_fields[] = Field::make('checkbox', 'allow_cards_override')
+                ->set_help_text(
+                    'Override the global "Direct Debit Only" setting for this block, ' .
+                    'allowing card payments alongside Direct Debit.'
+                );
+        }
+
         /** @var Block_Container $join_form_block */
         $join_form_block = Block::make(__('CK Join Form', 'common-knowledge-join-flow'))
-            ->add_fields(array(
-                Field::make('separator', 'ck_join_form', 'CK Join Form'),
-                $joined_page_association,
-                Field::make('checkbox', 'ask_for_additional_donation'),
-                Field::make('checkbox', 'hide_home_address_copy')
-                    ->set_help_text('Check to hide the copy that explains why the address is collected.'),
-                Field::make('checkbox', 'include_skip_payment_button')
-                    ->set_help_text(
-                        'Check to include an additional button on the first page to skip to the thank you page ' .
-                            '(which could include a form for additional questions)'
-                    ),
-                Field::make('checkbox', 'is_update_flow', 'Is Update Flow (e.g. for existing members)')
-                    ->set_help_text(
-                        'Check to skip collecting member details (e.g. name, address). If checked, this page must ' .
-                            'be linked to with the email URL search parameter set, e.g. /become-paid-member/?email=someone@example.com. ' .
-                            'This can be achieved by using the CK Join Form Link block on a landing page, and linking to this page.'
-                    ),
-                $custom_fields,
-                $custom_membership_plans,
-                Field::make('text', 'custom_webhook_url')
-                    ->set_help_text('Leave blank to use the default Join Complete webhook from the settings page.'),
-
-            ));
+            ->add_fields($block_fields);
         $join_form_block->set_render_callback(function ($fields, $attributes, $inner_blocks) {
             self::enqueueBlockCss();
             self::echoEnvironment($fields, self::NORMAL_BLOCK_MODE);
             if (Settings::get("USE_CHARGEBEE")) {
                 wp_enqueue_script("chargebee", "https://js.chargebee.com/v2/chargebee.js", [], "v2", ["in_footer" => false]);
             }
-        ?>
+            ?>
             <div class="ck-join-flow">
                 <div class="ck-join-form mt-4"></div>
             </div>
-        <?php
+            <?php
         });
     }
 
@@ -225,15 +244,68 @@ class Blocks
             'text' => 'Text',
             'checkbox' => 'Checkbox',
             'number' => 'Number',
+            'select' => 'Select',
+            'radio' => 'Radio',
+            'month_year' => 'Month and Year'
         ))->set_default_value('text');
         /** @var Complex_Field $custom_fields */
         $custom_fields = Field::make('complex', 'custom_fields');
         $custom_fields->add_fields([
             Field::make('text', 'label', "Label")->set_required(true)->set_help_text("The label to display to the user."),
             Field::make('text', 'id', "ID")->set_required(true)->set_help_text("The ID or name of the custom field in your membership system."),
+            Field::make("checkbox", "required"),
             $field_type,
+            Field::make('checkbox', 'send_as_string', 'Send boolean value as string ("true"/"false") to CRMs')
+                ->set_help_text("When enabled, the checkbox value is sent to CRMs as the string \"true\" or \"false\" instead of a boolean.")
+                ->set_conditional_logic([
+                    [
+                        'field' => 'field_type',
+                        'value' => 'checkbox',
+                    ],
+                ]),
+            Field::make('textarea', 'options', "Options")
+                ->set_help_text("The allowed field values (separated by new lines). The 'value : label' format is also supported if required, e.g. <br /><pre>red : Red\nblue : Blue</pre>")
+                ->set_conditional_logic([
+                [
+                    'field' => 'field_type',
+                    'value' => ['select', 'radio'],
+                    'compare' => 'IN',
+                ]
+            ]),
+            Field::make('checkbox', 'display_conditionally', 'Display conditionally')
+                ->set_help_text("Only show this field when another custom field (of any type) has a particular value."),
+            Field::make('text', 'conditional_trigger_field', "Conditional trigger field")
+                ->set_help_text("Enter the ID of another custom field. This field will only display when that field's value matches one of the trigger values below. The trigger field can be any type: Text, Checkbox, Number, Select, Radio or Month and Year.")
+                ->set_conditional_logic([
+                    [
+                        'field' => 'display_conditionally',
+                        'value' => true,
+                    ],
+                ]),
+            Field::make('text', 'conditional_trigger_values', "Conditional trigger values")
+                ->set_help_text(
+                    "Comma-separated list of values that cause this field to display when the trigger field matches one of them. What to enter depends on the trigger field's type:<br />"
+                    . "<ul style=\"list-style: disc; margin-left: 1.5em;\">"
+                    . "<li><strong>Select / Radio:</strong> the option values (the left side of <code>value : label</code>, not the labels), e.g. <code>red, blue</code></li>"
+                    . "<li><strong>Checkbox:</strong> <code>true</code> to show when ticked, <code>false</code> to show when unticked</li>"
+                    . "<li><strong>Text / Number:</strong> the exact text or number the user must enter, e.g. <code>yes</code> or <code>0</code> (matching ignores case and surrounding spaces)</li>"
+                    . "<li><strong>Month and Year:</strong> in <code>MM/YYYY</code> form, e.g. <code>01/2024</code></li>"
+                    . "</ul>"
+                    . "Leave blank to show this field whenever the trigger field has any value at all (i.e. it is filled in, selected or ticked)."
+                )
+                ->set_conditional_logic([
+                    [
+                        'field' => 'display_conditionally',
+                        'value' => true,
+                    ],
+                ]),
             Field::make('rich_text', 'instructions')->set_help_text("Text to display below the field."),
-        ]);
+        ])
+        ->set_header_template('
+            <% if (label || id) { %>
+                <%- label || id %><% if (label && id) { %> (<%- id %>)<% } %>
+            <% } %>
+        ');
         return $custom_fields;
     }
 
@@ -263,7 +335,7 @@ class Blocks
         $join_form_block->set_render_callback(function ($fields, $attributes, $inner_blocks) {
             $link = get_page_link($fields['join_page'][0]['id']);
             self::enqueueBlockCss();
-        ?>
+            ?>
             <!-- wrap in .ck-join-flow so 'namespaced' styles apply -->
             <?php if ($fields['include_email_input']) : ?>
                 <div class="ck-join-flow">
@@ -292,65 +364,8 @@ class Blocks
                 </div>
             <?php endif; ?>
 
-        <?php
+            <?php
         });
-    }
-
-    private static function registerMinimalJoinFormBlock()
-    {
-        /** @var Association_Field $joined_page_association */
-        $joined_page_association = Field::make(
-            'association',
-            'joined_page',
-            __('Page to redirect to after joining', 'common-knowledge-join-flow')
-        )->set_required(true);
-        $joined_page_association->set_types(array(
-            array(
-                'type' => 'post',
-                'post_type' => 'page',
-            ),
-        ))->set_max(1);
-
-        /** @var Complex_Field $custom_membership_plans */
-        $custom_membership_plans = Settings::createMembershipPlansField('custom_membership_plans')
-            ->set_help_text('Leave blank to use the default plans from the settings page.');
-
-        /** @var Block_Container $join_form_block */
-        $join_form_block = Block::make(__('Minimalist Join Form', 'common-knowledge-join-flow'))
-            ->add_fields(array(
-                Field::make('separator', 'ck_join_form', 'Minimalist Join Form'),
-                $joined_page_association,
-                $custom_membership_plans,
-                Field::make('text', 'custom_webhook_url')
-                    ->set_help_text('Leave blank to use the default Join Complete webhook from the settings page.'),
-
-            ));
-
-        $join_form_block->set_render_callback(function ($fields, $attributes, $inner_blocks) {
-            static::echoEnvironment($fields, self::MINIMAL_BLOCK_MODE);
-        ?>
-            <div class="ck-minimalist-join-flow ck-join-form">
-                <div class="ck-minimalist-join-form"><!-- Minimalist Join Form attaches here --></div>
-            </div>
-        <?php
-        });
-
-        // Add a save hook to connect the webhook URL with a UUID. See Settings::ensureWebhookUrlIsSaved()
-        // for an explanation.
-        add_action('save_post', function ($_, $post) {
-            $blocks = parse_blocks($post->post_content);
-
-            foreach ($blocks as $block) {
-                $custom_webhook_url = $block['attrs']['data']['custom_webhook_url'] ?? '';
-
-                if ($custom_webhook_url) {
-                    Settings::ensureWebhookUrlIsSaved($custom_webhook_url);
-                }
-
-                $custom_membership_plans = $block['attrs']['data']['custom_membership_plans'] ?? [];
-                Settings::saveMembershipPlans($custom_membership_plans);
-            }
-        }, 10, 2);
     }
 
     /**
@@ -373,21 +388,23 @@ class Blocks
         }
 
         $membership_plans = $fields['custom_membership_plans'] ?? [];
-        if (!$membership_plans) {
+        $is_supporter_mode = !empty($fields['donation_supporter_mode']);
+        if (!$membership_plans && !$is_supporter_mode) {
             $membership_plans = Settings::get("MEMBERSHIP_PLANS") ?? [];
         }
 
         $membership_plans_prepared = [];
         foreach ($membership_plans as $plan) {
             $membership_plans_prepared[] = [
-                "value" => sanitize_title($plan["label"]),
+                "value" => Settings::getMembershipPlanId($plan),
                 "label" => $plan["label"],
                 "allowCustomAmount" => $plan["allow_custom_amount"] ?? false,
                 "amount" => $plan["amount"],
                 "currency" => $plan["currency"],
                 "frequency" => $plan["frequency"],
-                "description" => $plan["description"]
-            ];
+                "description" => $plan["description"],
+                "redirectUrl" => $is_supporter_mode ? null : Settings::getMembershipPlanRedirectUrl($plan)
+            ] + Settings::getMembershipPlanIncomeBands($plan);
         }
 
         $webhook_url = $fields['custom_webhook_url'] ?? '';
@@ -426,6 +443,33 @@ class Blocks
             return $field;
         }, $fields['custom_fields'] ?? []);
 
+        // Determine sidebar heading
+        $sidebar_heading = $fields['custom_sidebar_heading'] ?? '';
+        if (!$sidebar_heading) {
+            $sidebar_heading = Settings::get("JOIN_FORM_SIDEBAR_HEADING");
+        }
+        if (!$sidebar_heading) {
+            $sidebar_heading = "Join Us";
+        }
+
+        // Determine membership stage label
+        $membership_stage_label = $fields['custom_membership_stage_label'] ?? '';
+        if (!$membership_stage_label) {
+            $membership_stage_label = Settings::get("MEMBERSHIP_STAGE_LABEL");
+        }
+        if (!$membership_stage_label) {
+            $membership_stage_label = "Your Membership";
+        }
+
+        // Determine joining verb
+        $joining_verb = $fields['custom_joining_verb'] ?? '';
+        if (!$joining_verb) {
+            $joining_verb = Settings::get("JOINING_VERB");
+        }
+        if (!$joining_verb) {
+            $joining_verb = "Joining";
+        }
+
         $environment = [
             'HOME_URL' => $homeUrl,
             "WP_REST_API" => get_rest_url(),
@@ -433,11 +477,18 @@ class Blocks
             'ABOUT_YOU_COPY' => wpautop(Settings::get("ABOUT_YOU_COPY")),
             'ABOUT_YOU_HEADING' => Settings::get("ABOUT_YOU_HEADING"),
             "ASK_FOR_ADDITIONAL_DONATION" => $fields['ask_for_additional_donation'] ?? false,
+            "DONATION_SUPPORTER_MODE" => $fields['donation_supporter_mode'] ?? false,
             'CHARGEBEE_SITE_NAME' => Settings::get('CHARGEBEE_SITE_NAME'),
             "CHARGEBEE_API_PUBLISHABLE_KEY" => Settings::get('CHARGEBEE_API_PUBLISHABLE_KEY'),
             "COLLECT_COUNTY" => Settings::get("COLLECT_COUNTY"),
             "COLLECT_DATE_OF_BIRTH" => Settings::get("COLLECT_DATE_OF_BIRTH"),
+            "REQUIRE_AGE_18_OR_OVER" => Settings::get("REQUIRE_AGE_18_OR_OVER"),
+            "MINIMUM_AGE" => (int) (Settings::get("MINIMUM_AGE") ?: 18),
+            "COLLECT_HEAR_ABOUT_US" => Settings::get("COLLECT_HEAR_ABOUT_US"),
             "COLLECT_PHONE_AND_EMAIL_CONTACT_CONSENT" => Settings::get("COLLECT_PHONE_AND_EMAIL_CONTACT_CONSENT"),
+            "CONSENT_CHECKED_BY_DEFAULT" => Settings::get("CONSENT_CHECKED_BY_DEFAULT"),
+            "REQUIRE_EMAIL_CONSENT" => Settings::get("REQUIRE_EMAIL_CONSENT"),
+            "REQUIRE_PHONE_CONSENT" => Settings::get("REQUIRE_PHONE_CONSENT"),
             "CONTACT_CONSENT_COPY" => wpautop(Settings::get("CONTACT_CONSENT_COPY")),
             "CONTACT_DETAILS_COPY" => wpautop(Settings::get("CONTACT_DETAILS_COPY")),
             "CONTACT_DETAILS_HEADING" => Settings::get("CONTACT_DETAILS_HEADING"),
@@ -446,26 +497,40 @@ class Blocks
             "CUSTOM_FIELDS_HEADING" => Settings::get("CUSTOM_FIELDS_HEADING"),
             'DATE_OF_BIRTH_COPY' => wpautop(Settings::get("DATE_OF_BIRTH_COPY")),
             'DATE_OF_BIRTH_HEADING' => Settings::get("DATE_OF_BIRTH_HEADING"),
+            "DISABLE_TEST_DATA" => Settings::get("DISABLE_TEST_DATA"),
             "HEAR_ABOUT_US_DETAILS" => Settings::get("HEAR_ABOUT_US_DETAILS"),
             "HEAR_ABOUT_US_HEADING" => Settings::get("HEAR_ABOUT_US_HEADING"),
             "HEAR_ABOUT_US_OPTIONS" => $hearAboutUsOptions,
+            "HIDE_ZERO_PRICE_DISPLAY" => Settings::get("HIDE_ZERO_PRICE_DISPLAY"),
             "HOME_ADDRESS_COPY" => wpautop(Settings::get("HOME_ADDRESS_COPY")),
             "MEMBERSHIP_TIERS_HEADING" => Settings::get("MEMBERSHIP_TIERS_HEADING"),
             "MEMBERSHIP_TIERS_COPY" => wpautop(Settings::get("MEMBERSHIP_TIERS_COPY")),
-            "MINIMAL_JOIN_FORM" => $block_mode === self::MINIMAL_BLOCK_MODE,
+            "CURRENCY_SELECTION_COPY" => wpautop(Settings::get("CURRENCY_SELECTION_COPY")),
             "IS_UPDATE_FLOW" => $fields['is_update_flow'] ?? false,
             "INCLUDE_SKIP_PAYMENT_BUTTON" => $fields['include_skip_payment_button'] ?? false,
+            "JOIN_FORM_SIDEBAR_HEADING" => $sidebar_heading,
+            "JOINING_VERB" => $joining_verb,
             "MEMBERSHIP_PLANS" => $membership_plans_prepared,
+            "MEMBERSHIP_STAGE_LABEL" => $membership_stage_label,
             "ORGANISATION_NAME" => Settings::get("ORGANISATION_NAME"),
             "ORGANISATION_BANK_NAME" => Settings::get("ORGANISATION_BANK_NAME"),
             "ORGANISATION_EMAIL_ADDRESS" => Settings::get("ORGANISATION_EMAIL_ADDRESS"),
             "PASSWORD_PURPOSE" => wpautop(Settings::get("PASSWORD_PURPOSE")),
+            "POSTCODE_ADDRESS_PROVIDER" => Settings::get("POSTCODE_ADDRESS_PROVIDER"),
             "PRIVACY_COPY" => wpautop(Settings::get("PRIVACY_COPY")),
+            "REQUIRE_ADDRESS" => $fields["require_address"] ?? true,
+            "HIDE_ADDRESS" => $fields["hide_address"] ?? false,
+            "REQUIRE_PHONE_NUMBER" => $fields["require_phone_number"] ?? true,
+            "ENABLE_INTERNATIONAL_PHONE_NUMBERS" => Settings::get("ENABLE_INTERNATIONAL_PHONE_NUMBERS"),
             "SENTRY_DSN" => Settings::get("SENTRY_DSN"),
             "STRIPE_DIRECT_DEBIT" => Settings::get("STRIPE_DIRECT_DEBIT"),
+            "STRIPE_DIRECT_DEBIT_ONLY" => !empty($fields['allow_cards_override'])
+                ? false
+                : Settings::get("STRIPE_DIRECT_DEBIT_ONLY"),
             "STRIPE_PUBLISHABLE_KEY" => Settings::get("STRIPE_PUBLISHABLE_KEY"),
             "SUBSCRIPTION_DAY_OF_MONTH_COPY" => Settings::get("SUBSCRIPTION_DAY_OF_MONTH_COPY"),
             "USE_CHARGEBEE" => Settings::get("USE_CHARGEBEE"),
+            "USE_CHARGEBEE_HOSTED_PAGES" => Settings::get("USE_CHARGEBEE_HOSTED_PAGES"),
             "USE_GOCARDLESS" => Settings::get("USE_GOCARDLESS"),
             "USE_GOCARDLESS_API" => Settings::get("USE_GOCARDLESS_API"),
             "USE_MAILCHIMP" => Settings::get("USE_MAILCHIMP"),
@@ -473,12 +538,12 @@ class Blocks
             "USE_STRIPE" => Settings::get("USE_STRIPE"),
             "USE_VARIABLE_MEMBERSHIP_PLAN" => $fields['use_variable_membership_plan'] ?? false,
             "WEBHOOK_UUID" => $webhook_uuid ? $webhook_uuid : '',
-        ];
+        ] + Settings::getIncomeGuidanceEnv();
         ?>
         <script type="application/json" id="env">
             <?php echo wp_json_encode($environment); ?>
         </script>
-<?php
+        <?php
     }
 
     private static function enqueueBlockCss()

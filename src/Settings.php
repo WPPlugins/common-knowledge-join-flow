@@ -2,11 +2,14 @@
 
 namespace CommonKnowledge\JoinBlock;
 
-if (! defined('ABSPATH')) exit; // Exit if accessed directly
+if (! defined('ABSPATH')) {
+    exit; // Exit if accessed directly
+}
 
 use Carbon_Fields\Container;
 use Carbon_Fields\Datastore\Empty_Datastore;
 use Carbon_Fields\Field;
+use Carbon_Fields\Field\Association_Field;
 use Carbon_Fields\Field\Complex_Field;
 use Carbon_Fields\Field\Html_Field;
 use Carbon_Fields\Field\Select_Field;
@@ -19,6 +22,11 @@ class Settings
 {
     public const GET_ADDRESS_IO = 'get_address_io';
     public const IDEAL_POSTCODES = 'ideal_postcodes';
+
+    // Settings can only be read once the settings container is registered,
+    // so plan redirect checkboxes built before then are described afterwards.
+    private static $containerRegistered = false;
+    private static $planRedirectCheckboxes = [];
 
     public static function init()
     {
@@ -41,6 +49,12 @@ class Settings
             self::GET_ADDRESS_IO => 'getAddress.io',
             self::IDEAL_POSTCODES => 'ideal-postcodes.co.uk'
         ));
+        /** @var Html_Field $stripe_download_field */
+        $stripe_download_field = Field::make('html', 'stripe_download_subscriptions');
+        $stripe_download_field->set_html(
+            '<a href="' . get_rest_url(null, "join/v1/stripe/download-subscriptions?_wpnonce=") . wp_create_nonce('wp_rest') .
+            '" download onclick="this.innerText = \'Loading...\'">Download Subscriptions</a>'
+        );
 
         // set_required(true) is not applied so that this error can be handled by the custom
         // error handler below, resulting in a more helpful message to the user.
@@ -48,9 +62,35 @@ class Settings
 
         $feature_fields = [
             Field::make('checkbox', 'collect_date_of_birth'),
+            Field::make('checkbox', 'require_age_18_or_over', 'Require age 18 or over')
+                ->set_help_text('When enabled, the date of birth must be at least 18 years in the past for the sign-up to be accepted.'),
+            Field::make('text', 'minimum_age', 'Minimum Age')
+                ->set_attribute('type', 'number')
+                ->set_default_value('18')
+                ->set_help_text('The minimum age required for sign-up.')
+                ->set_conditional_logic([[
+                    'field' => 'require_age_18_or_over',
+                    'value' => true
+                ]]),
+            Field::make('checkbox', 'collect_hear_about_us', "Ask 'How did you hear about us?'")
+            ->set_help_text("If using Zetkin, make sure to create the 'hear_about_us' and 'hear_about_us_details' custom fields and add them to your join form"),
             Field::make('checkbox', 'collect_county'),
             Field::make('checkbox', 'collect_phone_and_email_contact_consent')
                 ->set_help_text('May or may not be necessary for your organisation to be given this explicit consent'),
+            Field::make('checkbox', 'consent_checked_by_default', 'Consent checkboxes checked by default')
+                ->set_help_text('When collecting phone and email contact consent, pre-tick the consent checkboxes.'),
+            Field::make('checkbox', 'require_email_consent', 'Email consent required')
+                ->set_help_text('When collecting email contact consent, require the user to check the box.'),
+            Field::make('checkbox', 'require_phone_consent', 'Phone consent required')
+                ->set_help_text('When collecting phone contact consent, require the user to check the box.'),
+            Field::make('checkbox', 'enable_international_phone_numbers', 'Enable international phone numbers')
+                ->set_help_text(
+                    'When enabled, phone numbers are validated against the country selected in the address. ' .
+                    'If the address section is hidden, members must enter a number in international format ' .
+                    '(e.g. +44...). When disabled, only UK numbers are accepted.'
+                ),
+            Field::make('checkbox', 'hide_zero_price_display', 'Hide price display for zero-price items')
+                ->set_help_text('When enabled, membership tiers with a price of zero will not show a price label'),
             Field::make('checkbox', 'create_auth0_account'),
             Field::make('checkbox', 'use_zetkin', 'Use Zetkin'),
             Field::make('checkbox', 'use_gocardless', 'Use GoCardless'),
@@ -68,7 +108,13 @@ class Settings
         $membership_plans_fields = [
             Field::make('text', 'lapsed_tag')
                 ->set_default_value("Lapsed - failed payment")
-                ->set_help_text("Will be applied to members in your CMS if they delete or do not pay their subscription"),
+                ->set_help_text("Will be applied to members in Action Network, Mailchimp and Zetkin when their subscription ends because payments failed. Removed if they pay again or re-join."),
+            Field::make('text', 'cancelled_tag')
+                ->set_default_value("Cancelled")
+                ->set_help_text("Will be applied to members in Action Network, Mailchimp and Zetkin when they deliberately cancel their subscription (rather than losing it to failed payments). Removed if they re-join."),
+            Field::make('text', 'lapsing_tag')
+                ->set_default_value("Lapsing")
+                ->set_help_text("Will be applied to members in Action Network, Mailchimp and Zetkin when their payments start failing, before they reach the lapsed state. Removed once they recover or become fully lapsed."),
             Field::make('separator', 'membership_plans_sep', 'Membership Plans'),
             $membership_plans,
         ];
@@ -119,20 +165,51 @@ class Settings
             Field::make('rich_text', 'privacy_copy')
                 ->set_help_text("E.G. We will always do our very best to keep the information we hold about you safe and secure."),
             Field::make('text', 'membership_tiers_heading')
-                ->set_default_value("Choose the plan that’s right for you"),
+                ->set_default_value("Choose the plan that's right for you"),
             Field::make('rich_text', 'membership_tiers_copy')
                 ->set_help_text("E.G. Choose tier X if you are Y, otherwise choose tier Z."),
+            Field::make('rich_text', 'currency_selection_copy')
+                ->set_help_text("Shown next to the currency selector when a plan is available in more than one currency. E.G. \"Not sure? We recommend GBP — it's our home currency.\""),
             Field::make('text', 'subscription_day_of_month_copy', 'Only valid for monthly subscriptions')->set_default_value("Day of month to take payment"),
+            Field::make('text', 'join_form_sidebar_heading')
+                ->set_default_value("Join Us")
+                ->set_help_text("The heading shown in the sidebar progress steps"),
+            Field::make('text', 'membership_stage_label')
+                ->set_default_value("Your Membership")
+                ->set_help_text("The label for the membership selection stage"),
+            Field::make('text', 'joining_verb')
+                ->set_default_value("Joining")
+                ->set_help_text("The verb used in the loading spinner (e.g., 'Joining Organisation Name')"),
         ];
+        if (self::isIncomeGuidanceEnabled()) {
+            $after_tiers_copy = 1 + array_search(
+                'currency_selection_copy',
+                array_map(fn($field) => $field->get_base_name(), $copy_fields),
+                true
+            );
+            array_splice($copy_fields, $after_tiers_copy, 0, [
+                Field::make('text', 'income_guidance_heading', 'Income guidance heading')
+                    ->set_default_value('Below are some recommended monthly dues amounts, based on income')
+                    ->set_help_text('Shown above the income guidance table on the membership step.'),
+                Field::make('rich_text', 'income_guidance_note', 'Income guidance note')
+                    ->set_help_text("Optional. Shown below the income guidance table, e.g. \"Can't afford dues? Email us.\""),
+            ]);
+        }
+
         $integration_fields = [
             Field::make('separator', 'zetkin', 'Zetkin'),
             Field::make('text', 'zetkin_organisation_id', 'Zetkin Organisation ID')->set_attribute('type', 'number'),
             Field::make('text', 'zetkin_join_form_id', 'Zetkin Join Form ID'),
             Field::make('text', 'zetkin_join_form_submit_token', 'Zetkin Join Form Submission Token'),
             Field::make('text', 'zetkin_membership_custom_field', 'Zetkin Membership Tier Custom Field'),
+            Field::make('text', 'zetkin_join_date_custom_field', 'Zetkin Join Date Custom Field'),
+            Field::make('text', 'zetkin_client_id', 'Zetkin OAuth Client ID')->set_help_text("Required for tags to be applied"),
+            Field::make('text', 'zetkin_client_secret', 'Zetkin OAuth Client Secret')->set_help_text("Required for tags to be applied"),
+            Field::make('text', 'zetkin_jwt', 'Zetkin OAuth JWT')->set_help_text("Required for tags to be applied"),
             $zetkin_environment_select,
 
             Field::make('separator', 'chargebee', 'Chargebee'),
+            Field::make('checkbox', 'use_chargebee_hosted_pages'),
             Field::make('text', 'chargebee_site_name'),
             Field::make('text', 'chargebee_api_key'),
             Field::make('text', 'chargebee_api_publishable_key'),
@@ -145,6 +222,14 @@ class Settings
             Field::make('text', 'stripe_publishable_key', 'Stripe publishable key'),
             Field::make('text', 'stripe_secret_key', 'Stripe secret key'),
             Field::make('checkbox', 'stripe_direct_debit', 'Enable direct debit through Stripe (must be enabled in your Stripe account)'),
+            Field::make('checkbox', 'stripe_direct_debit_only', 'Direct Debit only, hide credit card option')
+                ->set_help_text('When enabled, only BACS Direct Debit will be available.')
+                ->set_conditional_logic([[
+                    'field' => 'stripe_direct_debit',
+                    'value' => true
+                ]]),
+            $stripe_download_field,
+
 
             Field::make('separator', 'postcodes', 'Postcode Address Providers'),
             $postcode_provider_select,
@@ -175,6 +260,23 @@ class Settings
 
             Field::make('separator', 'sentry', 'Sentry'),
             Field::make('text', 'sentry_dsn'),
+
+            Field::make('separator', 'google_cloud_logging', 'Google Cloud Logging'),
+            Field::make('text', 'google_cloud_project_id'),
+            Field::make('textarea', 'google_cloud_key_file_contents'),
+
+            Field::make('separator', 'loggly', 'Loggly'),
+            Field::make('text', 'loggly_token', 'Loggly Customer Token')
+                ->set_help_text(
+                    'Found in Loggly under Source Setup > Customer Tokens. ' .
+                    'When set, logs are sent to Loggly and are no longer written to disk. ' .
+                    'Takes effect on the next page load after saving.'
+                ),
+            Field::make('text', 'loggly_tags', 'Loggly Tags')
+                ->set_help_text(
+                    'Comma-separated tags applied to every log entry, used to filter this ' .
+                    'site\'s logs in Loggly. Defaults to "join-block".'
+                ),
         ];
 
         // The only existing third party use of this filter is for the London Renters Union plugin, which add support for Airtable.
@@ -187,18 +289,78 @@ class Settings
         /** @var Html_Field $logField */
         $logField = Field::make('html', 'ck_join_flow_log_contents');
         $logField->set_html(function () {
-            $joinBlockLogLocation = __DIR__ . "/../logs";
-            $logfiles = scandir($joinBlockLogLocation, SCANDIR_SORT_DESCENDING);
+            if (Logging::isLogglyEnabled()) {
+                return '<p>Logs are sent to Loggly and are not stored on this server. ' .
+                    'View them at <a href="https://www.loggly.com/" target="_blank" rel="noopener">loggly.com</a>, ' .
+                    'filtered by tag: <strong>' . esc_html(implode(', ', Logging::getLogglyTags())) . '</strong>.</p>';
+            }
+            $joinBlockLogLocation = Logging::getLogDirectory();
+            $logfiles = $joinBlockLogLocation ? scandir($joinBlockLogLocation, SCANDIR_SORT_DESCENDING) : [];
+            $logfiles = array_values(array_filter($logfiles, function ($file) use ($joinBlockLogLocation) {
+                return str_starts_with($file, 'debug-') && is_file($joinBlockLogLocation . '/' . $file);
+            }));
             // Ignore file_get_contents error because this will always be a local file
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
             $log = $logfiles ? @file_get_contents($joinBlockLogLocation . '/' . $logfiles[0]) : "";
             if (!$log) {
                 $log = 'Could not load error log. Please contact Common Knowledge support.';
             }
-            return "<pre style=\"max-width:150ch\">$log</pre>";
+            // The log holds text sent by visitors (join and step requests), so
+            // it must be shown as text, never as markup. esc_html() returns an
+            // empty string if any byte is invalid UTF-8, which would let one bad
+            // request blank the whole log, so invalid bytes are replaced with
+            // U+FFFD instead.
+            return '<pre style="max-width:150ch">' .
+                htmlspecialchars($log, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') .
+                '</pre>';
         });
+        /** @var Html_Field $logRetentionField */
+        $logRetentionField = Field::make('html', 'ck_join_flow_log_retention');
+        $logRetentionField->set_html(function () {
+            if (Logging::isLogglyEnabled()) {
+                return '<p>Log retention is managed by your Loggly account. Any log files written ' .
+                    'before Loggly was configured are left in place and are no longer updated; ' .
+                    'delete them from the server if they are no longer needed.</p>';
+            }
+            $days = Logging::getLogRetentionDays();
+            $optionValue = carbon_get_theme_option(
+                'join_flow_log_retention_days',
+                'carbon_fields_container_' . CONTAINER_ID
+            );
+            $optionValue = is_string($optionValue) ? trim($optionValue) : '';
+            // Ignore sanitization error, consistent with Settings::get().
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized
+            $envValue = $_ENV['JOIN_FLOW_LOG_RETENTION_DAYS'] ?? null;
+            if ($optionValue !== '') {
+                $source = 'from the Log Retention setting above';
+            } elseif ($envValue !== null) {
+                $source = 'from JOIN_FLOW_LOG_RETENTION_DAYS=' . esc_html($envValue);
+            } else {
+                $source = 'default, as neither the Log Retention setting nor JOIN_FLOW_LOG_RETENTION_DAYS is set';
+            }
+            return '<p>Logs are retained for <strong>' . esc_html($days) . '</strong> days (' . $source . ').</p>';
+        });
+
         $logging_fields[] = Field::make('separator', 'ck_join_flow_log', 'CK Join Flow Log');
+        $logging_fields[] = Field::make('text', 'join_flow_log_retention_days', 'Log Retention (days)')
+            ->set_attribute('type', 'number')
+            ->set_attribute('min', '1')
+            ->set_help_text(
+                'Number of days of rotated log files to keep. Leave blank to use the ' .
+                'JOIN_FLOW_LOG_RETENTION_DAYS environment variable, or the default of 10 days ' .
+                'if that is not set either. Not used when Loggly is enabled, as no logs are ' .
+                'written to disk.'
+            );
+        $logging_fields[] = $logRetentionField;
         $logging_fields[] = $logField;
+
+        $debug_fields = [
+            Field::make('checkbox', 'disable_test_data', 'Disable Test Data')
+                ->set_help_text(
+                    'Prevents the join form from being pre-filled with test data, even if the ' .
+                    'REACT_APP_USE_TEST_DATA environment variable was set when the form was built.'
+                ),
+        ];
 
         CK_Theme_Options_Container::make('theme_options', CONTAINER_ID, 'Join')
             ->add_tab('Features', $feature_fields)
@@ -206,7 +368,11 @@ class Settings
             ->add_tab('Theme', $theme_fields)
             ->add_tab('Copy', $copy_fields)
             ->add_tab('Integrations', $integration_fields)
-            ->add_tab('Logging', $logging_fields);
+            ->add_tab('Logging', $logging_fields)
+            ->add_tab('Debug', $debug_fields);
+
+        self::$containerRegistered = true;
+        self::describePlanRedirectCheckboxes();
 
         add_filter('carbon_fields_container_is_valid_save', function ($valid, $container) {
             if (!$valid) {
@@ -214,7 +380,7 @@ class Settings
             }
 
             if (!($container instanceof CK_Theme_Options_Container)) {
-                return;
+                return $valid;
             }
 
             $errors = [];
@@ -303,6 +469,13 @@ class Settings
                     }
                 }
 
+                if ($base_name === "join_flow_log_retention_days") {
+                    $trimmed = is_string($value) ? trim($value) : '';
+                    if ($trimmed !== '' && (!ctype_digit($trimmed) || (int) $trimmed < 1)) {
+                        $errors[] = "Log Retention must be a whole number of days, at least 1 (see Logging tab).";
+                    }
+                }
+
                 if ($base_name === "use_gocardless_api" && $value === "yes") {
                     $use_gocardless_field = $container->get_field_by_name("use_gocardless");
                     if ($use_gocardless_field->get_value() !== "yes") {
@@ -345,7 +518,7 @@ class Settings
             }
         }, 10, 2);
 
-        add_action('ck_join_flow_membership_plan_saved', function ($membershipPlan) {
+        add_action('ck_join_flow_membership_plan_saved', function ($membershipPlan, $isSupporterMode = false) {
             global $joinBlockLog;
 
             if (!Settings::get('USE_STRIPE')) {
@@ -355,7 +528,7 @@ class Settings
             $joinBlockLog->info('Creating or retrieving membership plan in Stripe', $membershipPlan);
 
             StripeService::initialise();
-            [$newOrExistingProduct, $newOrExistingPrice] = StripeService::createMembershipPlanIfItDoesNotExist($membershipPlan);
+            [$newOrExistingProduct, $newOrExistingPrice] = StripeService::createMembershipPlanIfItDoesNotExist($membershipPlan, $isSupporterMode);
 
             $joinBlockLog->info('Membership plan created or retrieved from Stripe', [
                 'product' => $newOrExistingProduct->id,
@@ -365,7 +538,7 @@ class Settings
             $membershipPlan['stripe_product_id'] = $newOrExistingProduct->id;
             $membershipPlan['stripe_price_id'] = $newOrExistingPrice->id;
 
-            $membershipPlanID = sanitize_title($membershipPlan['label']);
+            $membershipPlanID = Settings::getMembershipPlanId($membershipPlan);
             update_option('ck_join_flow_membership_plan_' . $membershipPlanID, $membershipPlan);
 
             $joinBlockLog->info("Membership plan {$membershipPlanID} saved");
@@ -373,7 +546,7 @@ class Settings
             $joinBlockLog->info('Membership plan retrieved from options', self::getMembershipPlan($membershipPlanID));
 
             wp_cache_delete('ck_join_flow_membership_plan_' . $membershipPlanID, 'options');
-        });
+        }, 10, 2);
     }
 
     public static function createMembershipPlansField($name = 'membership_plans')
@@ -392,20 +565,56 @@ class Settings
             'EUR' => 'EUR (€)',
             'USD' => 'USD ($)',
         ))->set_default_value('GBP');
+        /** @var Association_Field $redirect_page */
+        $redirect_page = Field::make('association', 'redirect_page', 'Page to redirect to');
+        $redirect_page->set_types(array(
+            array(
+                'type' => 'post',
+                'post_type' => 'page',
+            ),
+        ))->set_max(1)
+        ->set_conditional_logic([[
+            'field' => 'redirect_instead_of_payment',
+            'value' => true
+        ]]);
+        $redirect_checkbox = Field::make(
+            'checkbox',
+            'redirect_instead_of_payment',
+            'Redirect to a page instead of taking payment'
+        );
+        self::$planRedirectCheckboxes[] = $redirect_checkbox;
+        self::describePlanRedirectCheckboxes();
         /** @var Complex_Field $membership_plans */
         $membership_plans = Field::make('complex', $name);
+        $income_band_fields = [];
+        if (self::isIncomeGuidanceEnabled()) {
+            $income_band_fields = [
+                Field::make('text', 'income_weekly', 'Weekly income')
+                    ->set_help_text('Shown in the income guidance table, e.g. "£600 to £800". Leave both incomes blank to leave this plan out of the table.'),
+                Field::make('text', 'income_monthly', 'Monthly income')
+                    ->set_help_text('E.g. "£2,400 to £3,200".'),
+            ];
+        }
         $membership_plans->add_fields([
             Field::make('text', 'label', "Name")->set_required(true),
+            Field::make('text', 'id', "Price Point ID")->set_help_text("Membership price point ID (required for Chargebee)"),
             Field::make('text', 'amount', "Price")->set_required(true)->set_attribute('type', 'number')
                 ->set_help_text("Price without currency, e.g. 10"),
             Field::make('checkbox', 'allow_custom_amount', 'Allow users to change the amount')
-                ->set_help_text('This makes the above price a minimum. Not compatible with Stripe.'),
+                ->set_help_text('This makes the above price a minimum.'),
             $payment_frequency_select,
             $payment_currency_select,
             Field::make('text', 'description'),
-            Field::make('text', 'add_tags')->set_help_text("Comma-separated tags to add to this member in Action Network."),
-            Field::make('text', 'remove_tags')->set_help_text("Comma-separated tags to remove from this member in Action Network.")
-        ])->set_min(1);
+            Field::make('text', 'add_tags')->set_help_text("Comma-separated tags to add to this member in Action Network, Mailchimp and Zetkin."),
+            ...$income_band_fields,
+            $redirect_checkbox,
+            $redirect_page,
+        ])->set_min(1)
+        ->set_header_template('
+            <% if (label) { %>
+                <%- label %><% if (amount) { %> — <%- amount %><% if (currency) { %> <%- currency %><% } %><% if (frequency) { %> / <%- frequency %><% } %><% } %>
+            <% } %>
+        ');
         return $membership_plans;
     }
 
@@ -459,23 +668,223 @@ class Settings
         return get_option('ck_join_flow_webhook_url_' . $webhook_uuid);
     }
 
-    public static function saveMembershipPlans($membership_plans)
+    public static function saveMembershipPlans($membership_plans, $isSupporterMode = false)
     {
         global $joinBlockLog;
 
-        $joinBlockLog->info("Saving " . count($membership_plans) . " membership plans");
+        if (count($membership_plans) > 0) {
+            $joinBlockLog->info("Saving " . count($membership_plans) . " membership plans");
+        }
         foreach ($membership_plans as $plan) {
-            $slug = sanitize_title($plan['label']);
+            $slug = Settings::getMembershipPlanId($plan);
             $joinBlockLog->info("Saving membership plan: $slug");
             update_option('ck_join_flow_membership_plan_' . $slug, $plan);
 
-            do_action('ck_join_flow_membership_plan_saved', $plan);
+            do_action('ck_join_flow_membership_plan_saved', $plan, $isSupporterMode);
             $joinBlockLog->info("Saved membership plan: $slug");
         }
     }
 
-    public static function getMembershipPlan($membership_plan_label)
+    public static function getMembershipPlanId($membership_plan)
     {
-        return get_option('ck_join_flow_membership_plan_' . sanitize_title($membership_plan_label));
+        if (!empty($membership_plan["id"])) {
+            return $membership_plan["id"];
+        }
+        $parts = [sanitize_title($membership_plan["label"] ?? '')];
+        if (!empty($membership_plan["frequency"])) {
+            $parts[] = sanitize_title($membership_plan["frequency"]);
+        }
+        if (!empty($membership_plan["currency"])) {
+            $parts[] = sanitize_title(strtolower($membership_plan["currency"]));
+        }
+        return implode('_', array_filter($parts));
+    }
+
+    private static function describePlanRedirectCheckboxes()
+    {
+        if (!self::$containerRegistered) {
+            return;
+        }
+
+        foreach (self::$planRedirectCheckboxes as $checkbox) {
+            $checkbox->set_help_text(self::getMembershipPlanRedirectHelpText());
+        }
+    }
+
+    // Income guidance is off unless an add-on switches it on.
+    public static function isIncomeGuidanceEnabled()
+    {
+        return (bool) apply_filters('ck_join_flow_income_guidance_enabled', false);
+    }
+
+    // A plan's income bands, for the form's income guidance table.
+    public static function getMembershipPlanIncomeBands($membership_plan)
+    {
+        if (!self::isIncomeGuidanceEnabled()) {
+            return [];
+        }
+
+        return [
+            'incomeWeekly' => trim((string) ($membership_plan['income_weekly'] ?? '')),
+            'incomeMonthly' => trim((string) ($membership_plan['income_monthly'] ?? '')),
+        ];
+    }
+
+    public static function getIncomeGuidanceEnv()
+    {
+        if (!self::isIncomeGuidanceEnabled()) {
+            return ['INCOME_GUIDANCE_ENABLED' => false];
+        }
+
+        return [
+            'INCOME_GUIDANCE_ENABLED' => true,
+            'INCOME_GUIDANCE_HEADING' => (string) self::get('INCOME_GUIDANCE_HEADING'),
+            'INCOME_GUIDANCE_NOTE' => wp_kses_post(wpautop((string) self::get('INCOME_GUIDANCE_NOTE'))),
+        ];
+    }
+
+    // Names the CRMs this site uses, so admins can see where redirected people
+    // will not appear.
+    public static function getMembershipPlanRedirectHelpText()
+    {
+        $crms = array_keys(array_filter([
+            'Action Network' => self::get('USE_ACTION_NETWORK'),
+            'Mailchimp' => self::get('USE_MAILCHIMP'),
+            'Zetkin' => self::get('USE_ZETKIN'),
+        ]));
+
+        $notRecorded = '';
+        if ($crms) {
+            $last = array_pop($crms);
+            $notRecorded = ' and not recorded in ' . ($crms ? implode(', ', $crms) . ' and ' : '') . $last;
+        }
+
+        return 'People who choose this plan are sent to the page below instead of paying. '
+            . "They are not signed up as members$notRecorded. "
+            . 'Has no effect when Donation Supporter Mode is enabled.';
+    }
+
+    // The page a plan sends people to instead of taking payment, or null when
+    // the plan takes payment as normal.
+    public static function getMembershipPlanRedirectUrl($membership_plan)
+    {
+        if (empty($membership_plan["redirect_instead_of_payment"])) {
+            return null;
+        }
+
+        $pageId = $membership_plan["redirect_page"][0]["id"] ?? null;
+        // get_page_link() on a missing page falls back to the page being
+        // viewed, which would send people back to the join form.
+        if (!$pageId || get_post_status($pageId) !== 'publish') {
+            return null;
+        }
+
+        return get_page_link($pageId);
+    }
+
+    public static function getMembershipPlan($id)
+    {
+        $plan = get_option('ck_join_flow_membership_plan_' . $id);
+        if ($plan) {
+            return $plan;
+        }
+
+        // Self-healing fallback for the v1.4.4 slug-format change.
+        // Plans saved before commit 0161e59 live under label-only keys
+        // (e.g. ck_join_flow_membership_plan_low-wage-payment-level) but the
+        // frontend now requests them by label_frequency_currency. Until an
+        // admin re-saves the settings page (which re-keys via
+        // saveMembershipPlans()), scan all stored plans and match by
+        // recomputed ID so create-subscription keeps working.
+        global $wpdb;
+        if (!$wpdb) {
+            return $plan;
+        }
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE %s",
+                $wpdb->esc_like('ck_join_flow_membership_plan_') . '%'
+            ),
+            ARRAY_A
+        );
+        foreach ($rows as $row) {
+            $candidate = maybe_unserialize($row['option_value']);
+            if (is_array($candidate) && self::getMembershipPlanId($candidate) === $id) {
+                return $candidate;
+            }
+        }
+        return $plan;
+    }
+
+    public static function getMembershipPlanByPriceId($priceId)
+    {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE %s",
+                $wpdb->esc_like('ck_join_flow_membership_plan_') . '%'
+            ),
+            ARRAY_A
+        );
+        foreach ($rows as $row) {
+            $plan = maybe_unserialize($row['option_value']);
+            if (is_array($plan) && ($plan['stripe_price_id'] ?? null) === $priceId) {
+                return $plan;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Tags to remove from a member in every CRM when they join on
+     * $currentPlan: the tags added by every other plan, plus the configured
+     * lapsed/cancelled/lapsing tags. A member who has just joined successfully
+     * is by definition none of those; each CRM service treats
+     * removing an absent tag (or tagging an absent member) as a no-op.
+     */
+    public static function computeTagsToRemove(array $currentPlan): string
+    {
+        global $wpdb;
+
+        $parseTags = fn($str) => array_filter(
+            array_map('trim', explode(',', $str ?? '')),
+            fn($t) => $t !== ''
+        );
+
+        $currentPlanId  = self::getMembershipPlanId($currentPlan);
+        $currentAddTags = array_flip($parseTags($currentPlan['add_tags'] ?? ''));
+
+        $tagsToRemove = [];
+        foreach ([self::get('LAPSED_TAG'), self::get('CANCELLED_TAG'), self::get('LAPSING_TAG')] as $tag) {
+            $tag = is_string($tag) ? trim($tag) : '';
+            if ($tag !== '' && !isset($currentAddTags[$tag])) {
+                $tagsToRemove[$tag] = true;
+            }
+        }
+
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT option_value FROM {$wpdb->options} WHERE option_name LIKE %s",
+                $wpdb->esc_like('ck_join_flow_membership_plan_') . '%'
+            ),
+            ARRAY_A
+        );
+
+        foreach ($rows as $row) {
+            $plan = maybe_unserialize($row['option_value']);
+            if (!is_array($plan)) {
+                continue;
+            }
+            if (self::getMembershipPlanId($plan) === $currentPlanId) {
+                continue;
+            }
+            foreach ($parseTags($plan['add_tags'] ?? '') as $tag) {
+                if (!isset($currentAddTags[$tag])) {
+                    $tagsToRemove[$tag] = true;
+                }
+            }
+        }
+
+        return implode(', ', array_keys($tagsToRemove));
     }
 }

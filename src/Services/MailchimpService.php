@@ -2,13 +2,85 @@
 
 namespace CommonKnowledge\JoinBlock\Services;
 
-if ( ! defined( 'ABSPATH' ) ) exit; // Exit if accessed directly
+if (! defined('ABSPATH')) {
+    // Exit if accessed directly
+    exit;
+}
 
 use MailchimpMarketing\ApiClient;
+use CommonKnowledge\JoinBlock\Helpers;
 use CommonKnowledge\JoinBlock\Settings;
 
 class MailchimpService
 {
+    // Outcomes of a tag write, returned by tryAddTag and tryRemoveTag.
+    public const TAG_OK = 'ok';
+    public const TAG_NOT_FOUND = 'not_found';
+    public const TAG_NOT_CONFIGURED = 'not_configured';
+    public const TAG_ERROR = 'error';
+
+    public static function buildMergeFields(array $data): array
+    {
+        if ($data['isUpdateFlow']) {
+            return [];
+        }
+
+        $mergeFields = [];
+
+        if (!empty($data['firstName'])) {
+            $mergeFields['FNAME'] = $data['firstName'];
+        }
+        if (!empty($data['lastName'])) {
+            $mergeFields['LNAME'] = $data['lastName'];
+        }
+        if (!empty($data['phoneNumber'])) {
+            $mergeFields['PHONE'] = $data['phoneNumber'];
+        }
+
+        // ADDRESS is a structured Mailchimp merge field. Only emit it when we
+        // have a street address to send — supporter-mode forms don't collect
+        // an address, and Mailchimp rejects the whole request with 400 if the
+        // ADDRESS sub-fields arrive as nulls against a required merge field.
+        if (!empty($data['addressLine1'])) {
+            $mergeFields['ADDRESS'] = [
+                'addr1'   => $data['addressLine1'],
+                'addr2'   => $data['addressLine2'] ?? '',
+                'city'    => $data['addressCity'] ?? '',
+                'state'   => '',
+                'zip'     => $data['addressPostcode'] ?? '',
+                'country' => $data['addressCountry'] ?? '',
+            ];
+        }
+
+        $customFieldsConfig = $data['customFieldsConfig'] ?? [];
+        foreach ($customFieldsConfig as $customField) {
+            $mergeField = strtoupper(preg_replace('/[^A-Z_]/i', '_', $customField['id']));
+            $value = $data[$customField['id']] ?? '';
+            if (
+                ($customField['field_type'] ?? '') === 'checkbox'
+                && !empty($customField['send_as_string'])
+            ) {
+                $value = $value ? 'true' : 'false';
+            }
+            $mergeFields[$mergeField] = $value;
+        }
+
+        return $mergeFields;
+    }
+
+    private static function getClient()
+    {
+        $mailchimp_api_key = Settings::get("MAILCHIMP_API_KEY");
+        $array_key_parts = explode("-", $mailchimp_api_key);
+        $server = array_pop($array_key_parts);
+        $mailchimp = new ApiClient();
+        $mailchimp->setConfig([
+            'apiKey' => $mailchimp_api_key,
+            'server' => $server,
+        ]);
+        return $mailchimp;
+    }
+
     public static function signup($data)
     {
         global $joinBlockLog;
@@ -17,50 +89,270 @@ class MailchimpService
 
         $joinBlockLog->info("Adding {$data['email']} to Mailchimp");
 
-        $mailchimp_api_key = Settings::get("MAILCHIMP_API_KEY");
+        $mailchimp = self::getClient();
         $mailchimp_audience_id = Settings::get("MAILCHIMP_AUDIENCE_ID");
-        # Server name (e.g. us22) is at the end of the API key (e.g. ...-us22)
-        $array_key_parts = explode("-", $mailchimp_api_key);
-        $server = array_pop($array_key_parts);
-        $mailchimp = new ApiClient();
-        $mailchimp->setConfig([
-            'apiKey' => $mailchimp_api_key,
-            'server' => $server
-        ]);
 
-        if ($data['isUpdateFlow']) {
-            $mergeFields = [];
-        } else {
-            $mergeFields = [
-                "FNAME" => $data['firstName'],
-                "LNAME" => $data['lastName'],
-                "PHONE" => $data['phoneNumber'],
-                "ADDRESS" => [
-                    "addr1" => $data["addressLine1"],
-                    "addr2" => $data["addressLine2"],
-                    "city" => $data["addressCity"],
-                    "state" => "",
-                    "zip" => $data["addressPostcode"],
-                    "country" => $data["addressCountry"]
-                ]
-            ];
+        $addTags = $data["membershipPlan"]["add_tags"] ?? "";
+        $removeTags = $data["membershipPlan"]["remove_tags"] ?? "";
+
+        $addTags = array_map(function ($tag) {
+            return trim($tag);
+        }, explode(",", $addTags));
+
+        $removeTags = array_map(function ($tag) {
+            return trim($tag);
+        }, explode(",", $removeTags));
+
+        // Filter out empty tags
+        $addTags = array_filter($addTags, function ($tag) {
+            return !empty($tag);
+        });
+        $removeTags = array_filter($removeTags, function ($tag) {
+            return !empty($tag);
+        });
+
+        // Allow third-party code to modify tags before they're applied
+        // Generic filter applies to all services
+        $addTags = apply_filters('ck_join_flow_add_tags', $addTags, $data, 'mailchimp');
+        $removeTags = apply_filters('ck_join_flow_remove_tags', $removeTags, $data, 'mailchimp');
+
+        // Service-specific filter for Mailchimp-only customization
+        $addTags = apply_filters('ck_join_flow_mailchimp_add_tags', $addTags, $data);
+        $removeTags = apply_filters('ck_join_flow_mailchimp_remove_tags', $removeTags, $data);
+
+        $mergeFields = self::buildMergeFields($data);
+
+        $memberData = [
+            "email_address" => $email,
+            "status" => "subscribed",
+            "merge_fields" => $mergeFields
+        ];
+
+        // Add tags if present - use simple array of tag names for addListMember
+        if (!empty($addTags)) {
+            $memberData["tags"] = array_values($addTags);
         }
 
+        $memberExists = false;
         try {
-            $mailchimp->lists->addListMember($mailchimp_audience_id, [
-                "email_address" => $email,
-                "status" => "subscribed",
-                "merge_fields" => $mergeFields
-            ]);
+            $mailchimp->lists->addListMember($mailchimp_audience_id, $memberData);
             $joinBlockLog->info("$email added to Mailchimp");
         } catch (\GuzzleHttp\Exception\ClientException $e) {
             $alreadySignedUp = str_contains($e->getMessage(), "Member Exists");
             if ($alreadySignedUp) {
                 $joinBlockLog->info("$email already in Mailchimp");
+                $memberExists = true;
             } else {
                 throw $e;
             }
         }
 
+        // Handle tag updates for existing members or if we need to remove tags
+        // For existing members, we need to add tags via updateListMemberTags
+        // For new members, we need to remove tags via updateListMemberTags (can't do it in addListMember)
+        if ($memberExists || !empty($removeTags)) {
+            try {
+                $tagUpdates = [];
+
+                // If member exists, add tags that weren't added during creation
+                if ($memberExists && !empty($addTags)) {
+                    foreach ($addTags as $tag) {
+                        $tagUpdates[] = ["name" => $tag, "status" => "active"];
+                    }
+                }
+
+                // Add tags to remove
+                if (!empty($removeTags)) {
+                    foreach ($removeTags as $tag) {
+                        $tagUpdates[] = ["name" => $tag, "status" => "inactive"];
+                    }
+                }
+
+                if (!empty($tagUpdates)) {
+                    self::updateMemberTags($email, $tagUpdates, $mailchimp);
+                    $joinBlockLog->info("Updated tags for $email in Mailchimp");
+                }
+            } catch (\GuzzleHttp\Exception\ClientException $e) {
+                $joinBlockLog->error("Failed to update tags for $email in Mailchimp: " . $e->getMessage());
+                // Don't throw - tag updates are not critical for existing members
+            }
+        }
+    }
+
+    /**
+     * Update an existing Mailchimp member's merge fields (name, phone, address, etc.).
+     * Used to sync changes made via the Stripe customer portal.
+     *
+     * @param string      $email         The member's current email
+     * @param array       $mergeFields   Mailchimp merge fields to update (null values are ignored)
+     * @param string|null $previousEmail Previous email if it changed, used as the lookup key
+     */
+    public static function updateMember($email, $mergeFields, $previousEmail = null)
+    {
+        global $joinBlockLog;
+
+        $mailchimp = self::getClient();
+        $mailchimp_audience_id = Settings::get("MAILCHIMP_AUDIENCE_ID");
+
+        $lookupEmail = $previousEmail ?? $email;
+        $subscriberHash = md5(strtolower($lookupEmail));
+
+        $filteredMergeFields = Helpers::removeNullOrEmpty($mergeFields);
+
+        $updateData = [];
+
+        if (!empty($filteredMergeFields)) {
+            $updateData['merge_fields'] = $filteredMergeFields;
+        }
+
+        if ($previousEmail && $previousEmail !== $email) {
+            $updateData['email_address'] = $email;
+        }
+
+        if (empty($updateData)) {
+            return;
+        }
+
+        try {
+            $mailchimp->lists->updateListMember($mailchimp_audience_id, $subscriberHash, $updateData);
+            $joinBlockLog->info("Updated member $email in Mailchimp");
+        } catch (\GuzzleHttp\Exception\ClientException $e) {
+            $body = $e->getResponse()->getBody()->getContents();
+            $notFound = str_contains($body, "404") || str_contains($body, "Resource Not Found");
+
+            if ($notFound) {
+                $joinBlockLog->warning("Cannot update member in Mailchimp - $lookupEmail not found");
+                return;
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * Check whether an email address is already subscribed to the Mailchimp audience.
+     * Returns true if found (any status), false if the member does not exist.
+     *
+     * @param string $email
+     * @return bool
+     */
+    public static function memberExists($email, $client = null)
+    {
+        global $joinBlockLog;
+
+        $mailchimp = $client ?? self::getClient();
+        $mailchimp_audience_id = Settings::get("MAILCHIMP_AUDIENCE_ID");
+        $subscriberHash = md5(strtolower($email));
+
+        try {
+            $mailchimp->lists->getListMember($mailchimp_audience_id, $subscriberHash);
+            return true;
+        } catch (\GuzzleHttp\Exception\ClientException $e) {
+            $body = $e->getResponse()->getBody()->getContents();
+            if (str_contains($body, "404") || str_contains($body, "Resource Not Found")) {
+                return false;
+            }
+            throw $e;
+        }
+    }
+
+    public static function isConfigured()
+    {
+        return !empty(Settings::get("MAILCHIMP_API_KEY"))
+            && !empty(Settings::get("MAILCHIMP_AUDIENCE_ID"));
+    }
+
+    // The one place a Mailchimp tag write is built. Does not catch: callers
+    // pick their own error policy.
+    private static function updateMemberTags($email, array $tagUpdates, $client = null)
+    {
+        if (empty($tagUpdates)) {
+            return;
+        }
+
+        $client = $client ?? self::getClient();
+        $mailchimp_audience_id = Settings::get("MAILCHIMP_AUDIENCE_ID");
+        $subscriberHash = md5(strtolower($email));
+
+        $client->lists->updateListMemberTags(
+            $mailchimp_audience_id,
+            $subscriberHash,
+            ["tags" => $tagUpdates]
+        );
+    }
+
+    // Reporting counterparts to addTag and removeTag: return a TAG_* status
+    // rather than throwing, so a bulk run can carry on and account for it.
+    public static function tryAddTag($email, $tag, $client = null)
+    {
+        return self::trySetTag($email, $tag, 'active', $client);
+    }
+
+    public static function tryRemoveTag($email, $tag, $client = null)
+    {
+        return self::trySetTag($email, $tag, 'inactive', $client);
+    }
+
+    // Mailchimp has no separate remove call; a tag is switched between active
+    // and inactive. A member missing from the audience comes back as a 404,
+    // which is reportable rather than a failure.
+    private static function trySetTag($email, $tag, $status, $client = null)
+    {
+        global $joinBlockLog;
+
+        if (!self::isConfigured()) {
+            return self::TAG_NOT_CONFIGURED;
+        }
+
+        try {
+            self::updateMemberTags($email, [["name" => $tag, "status" => $status]], $client);
+            return self::TAG_OK;
+        } catch (\GuzzleHttp\Exception\ClientException $e) {
+            $response = $e->getResponse();
+            $body = $response->getBody()->getContents();
+
+            if ($response->getStatusCode() === 404 || str_contains($body, "Resource Not Found")) {
+                return self::TAG_NOT_FOUND;
+            }
+
+            $joinBlockLog->error(
+                "Mailchimp rejected setting tag '$tag' to $status for $email: " . $body
+            );
+            return self::TAG_ERROR;
+        } catch (\Throwable $e) {
+            $joinBlockLog->error(
+                "Could not reach Mailchimp to set tag '$tag' to $status for $email: " . $e->getMessage()
+            );
+            return self::TAG_ERROR;
+        }
+    }
+
+    // Throwing counterpart to trySetTag, for callers that want an exception.
+    private static function setTagOrThrow($email, $tag, $status, $client = null)
+    {
+        global $joinBlockLog;
+
+        if (!self::memberExists($email, $client)) {
+            $joinBlockLog->warning("Skipping Mailchimp tag update for $email: member does not exist");
+            return;
+        }
+
+        try {
+            self::updateMemberTags($email, [["name" => $tag, "status" => $status]], $client);
+            $joinBlockLog->info("Set Mailchimp tag '$tag' to $status for $email");
+        } catch (\GuzzleHttp\Exception\ClientException $e) {
+            $joinBlockLog->error("Failed to set Mailchimp tag '$tag' to $status for $email: " . $e->getMessage());
+            throw $e;
+        }
+    }
+
+    public static function addTag($email, $tag, $client = null)
+    {
+        self::setTagOrThrow($email, $tag, 'active', $client);
+    }
+
+    public static function removeTag($email, $tag, $client = null)
+    {
+        self::setTagOrThrow($email, $tag, 'inactive', $client);
     }
 }
